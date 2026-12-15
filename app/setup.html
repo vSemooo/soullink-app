@@ -157,8 +157,7 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
 
   <div id="err" class="err" hidden></div>
   <div class="go">
-   <span style="display:grid;gap:6px"><label class="check"><input type="checkbox" id="bonbons"> 999 Sonderbonbons zu Beginn jedes Runs <span class="muted">(Platin, HeartGold, SoulSilver)</span></label>
-   <label class="check"><input type="checkbox" id="auto"> Beim nächsten Mal direkt starten</label></span>
+   <label class="check"><input type="checkbox" id="auto"> Beim nächsten Mal direkt starten</label>
    <button class="btn pri" id="start" type="button">Run starten</button>
   </div>
   </div></div>
@@ -288,7 +287,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     if(r.error)return alertIn(r.error);RM.busy=true;RM.started=false;rmRender();setTimeout(rmPoll,800)}});
 function alertIn(t){const d=document.createElement('div');d.className='err';d.textContent=t;$('rmbody').appendChild(d)}
 async function doStart(rom){const b=$('start');b.disabled=true;
-  const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,bonbons:$('bonbons').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom})})).json();
+  const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom})})).json();
   b.disabled=false;if(r.error){$('rmodal').hidden=true;showErr(r.error)}else if(r.info)$('runinfo').textContent=r.info;poll()}
 async function loadChoices(force){const k=game+'|'+mode+'|'+romKey;if(!game||!$('launch').checked)return;
   const changed=rcFor!==k;if(changed){rcFor=k;rcSel='';rcOther=''}
@@ -339,7 +338,7 @@ async function poll(){
   let s;try{s=await (await fetch('/api/state?'+new URLSearchParams(Object.assign(mode?{mode}:{},game?{game}:{})),{cache:'no-store'})).json()}catch(e){$('runtitle').textContent='Tracker beendet';return}
   S=s;
   try{EM=await (await fetch('/api/emus',{cache:'no-store'})).json()}catch(e){}
-  if(!built){built=true;const c=s.settings||{};$('name').value=c.name||'';$('code').value=c.code||'';$('host').value=c.host||'';$('auto').checked=!!c.autostart;$('launch').checked=c.launch_emu!==false;$('bonbons').checked=!!c.bonbons;
+  if(!built){built=true;const c=s.settings||{};$('name').value=c.name||'';$('code').value=c.code||'';$('host').value=c.host||'';$('auto').checked=!!c.autostart;$('launch').checked=c.launch_emu!==false;
     if(c.mode)setMode(c.mode);
     const det=EM['3ds']&&EM['3ds'].running?'3ds':EM.ds&&EM.ds.running?'ds':EM.gba&&EM.gba.running?'gba':null;
     con=CON_OF[c.game]||det||'ds';game=c.game&&CON_OF[c.game]===con?c.game:(EM[con]||{}).game||null}
@@ -381,7 +380,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
     if(!mode)return showErr('Bitte Host, Beitreten oder Solo wählen.');if(!$('name').value.trim())return showErr('Bitte deinen Namen eingeben.');
     if(mode==='join'&&!$('host').value.trim())return showErr('Bitte die IP des Hosts eingeben.');
     b.disabled=true;
-    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,bonbons:$('bonbons').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom:$('launch').checked?chosenRom():''})})).json();
+    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom:$('launch').checked?chosenRom():''})})).json();
     b.disabled=false;if(r.error)showErr(r.error);else if(r.info)$('runinfo').textContent=r.info;poll()}});
 document.addEventListener('click',e=>{const a=e.target.closest('[data-openemu]');if(!a)return;e.preventDefault();$('emupanel').hidden=false;loadEmus();window.scrollTo({top:0,behavior:'smooth'})});
 $('launch').addEventListener('change',()=>{renderLaunch();loadChoices(true)});

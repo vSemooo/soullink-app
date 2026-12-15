@@ -546,8 +546,43 @@ def _kill(pid):
         pass
 
 
-def swap_rom(game, rom):
-    """Neue ROM laden – im laufenden Fenster, sonst Emulator neu starten. Gibt (ok, Meldung) zurück."""
+TITLE_IDS = {"x": 0x0004000000055D00, "y": 0x0004000000055E00, "or": 0x000400000011C400,
+             "as": 0x000400000011C500, "us": 0x00040000001B5000, "um": 0x00040000001B5100}
+
+
+def azahar_save_dir(game, exe=None):
+    """Ordner des Azahar-Spielstands für dieses Spiel (Spielstände hängen an der Spiel-ID, nicht an der ROM)."""
+    tid = TITLE_IDS.get(game)
+    exe = exe or exe_for("3ds")
+    if not tid or not exe:
+        return ""
+    ini = azahar_ini(exe)                                  # …\user\config\qt-config.ini bzw. %APPDATA%\Azahar\config\…
+    user = os.path.dirname(os.path.dirname(ini))
+    zero = "0" * 32
+    return os.path.join(user, "sdmc", "Nintendo 3DS", zero, zero, "title", f"{tid >> 32:08x}", f"{tid & 0xFFFFFFFF:08x}",
+                        "data")
+
+
+def archive_3ds_save(game):
+    """Spielstand beiseitelegen (nach daten/3ds_spielstaende). (True, Ziel) / (True, "") wenn keiner da /
+    (False, Fehler) wenn gesperrt."""
+    src = azahar_save_dir(game)
+    if not src or not os.path.isdir(src) or not os.listdir(src):
+        return True, ""
+    title = sl.GAMEDATAS[game]["title"] if game in sl.GAMEDATAS else game
+    dst = os.path.join(sl.DATA_DIR, "3ds_spielstaende", f"{title}_{time.strftime('%Y-%m-%d_%H%M%S')}")
+    try:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.move(src, dst)
+    except OSError as ex:
+        return False, str(ex)
+    _log(f"Alter 3DS-Spielstand beiseitegelegt: {dst}")
+    return True, dst
+
+
+def swap_rom(game, rom, new_run=False):
+    """Neue ROM laden – im laufenden Fenster, sonst Emulator neu starten. Gibt (ok, Meldung) zurück.
+    new_run: bei 3DS-Spielen den alten Spielstand vorher beiseitelegen (sonst lädt Azahar ihn wieder)."""
     con = CON_OF.get(game)
     if not con:
         return False, "Unbekanntes Spiel."
@@ -555,6 +590,16 @@ def swap_rom(game, rom):
         return False, f"ROM nicht gefunden: {rom}"
     pids = _emu_pids(con)
     name = EMUS[con]["name"]
+    if new_run and con == "3ds":
+        ok, info = archive_3ds_save(game)
+        if not ok:                                         # Datei noch von Azahar geöffnet: schließen, nochmal
+            for p in pids:
+                _kill(p)
+            time.sleep(1.5)
+            ok, info = archive_3ds_save(game)
+            if not ok:
+                return False, f"Alter Spielstand ließ sich nicht verschieben: {info}"
+            return launch(game, rom, force=True)
     if not pids:
         return launch(game, rom)
     if os.name == "nt":

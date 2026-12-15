@@ -1,9 +1,9 @@
 """999 Sonderbonbons zu Beginn eines Runs (einmal pro Spielstand).
 
-Sobald im Spiel ein Spielstand mit Team da ist, legt die App einmalig 999 Sonderbonbons in die Medizin-Tasche
-(direkt im Arbeitsspeicher – beim nächsten Speichern im Spiel stehen sie im Spielstand). Gemerkt wird pro
-Spiel + Trainer-ID in daten/bonbons.json: ein neuer Spielstand (neuer Run, neue ROM) bekommt sie wieder,
-derselbe nie zweimal. Ein- und ausschalten im Startfenster (Einstellung „bonbons“).
+Auf Knopfdruck im Tracker legt die App einmalig 999 Sonderbonbons in die Medizin-Tasche (direkt im
+Arbeitsspeicher – beim nächsten Speichern im Spiel stehen sie im Spielstand). Gemerkt wird pro Spiel +
+Trainer-ID in daten/bonbons.json: ein neuer Spielstand (neuer Run, neue ROM) kann sie wieder bekommen,
+derselbe nur einmal.
 
 Bisher: Platin, HeartGold, SoulSilver (melonDS). Die anderen Spiele brauchen erst Schreibzugriff über das
 mGBA-Skript bzw. Azahar und die Lage der Taschen.
@@ -38,10 +38,6 @@ def _pocket(reader, game):
 SUPPORTED = ("platin", "hg", "ss")
 
 
-def enabled():
-    return bool(sl.load_settings().get("bonbons"))
-
-
 def _given():
     try:
         return json.load(open(FILE, encoding="utf-8"))
@@ -57,32 +53,36 @@ def _mark(key):
         json.dump(d, open(FILE, "w", encoding="utf-8"), indent=1)
 
 
-def check(reader, game, tid):
-    """Im Spiel-Thread aufrufen. Gibt eine Meldung zurück, wenn Bonbons verteilt wurden."""
-    if game not in SUPPORTED or not tid or not enabled() or not hasattr(reader, "write"):
-        return None
-    key = f"{game}:{tid:08X}"
-    if key in _given():
-        return None
+def given(game, tid):
+    return bool(tid) and f"{game}:{tid:08X}" in _given()
+
+
+def give(reader, game, tid):
+    """Im Spiel-Thread aufrufen. Gibt (ok, Meldung) zurück."""
+    if game not in SUPPORTED or not hasattr(reader, "write"):
+        return False, "Geht bisher nur in Platin, HeartGold und SoulSilver."
+    if not tid:
+        return False, "Noch kein Spielstand im Spiel."
+    if given(game, tid):
+        return False, "Für diesen Spielstand gab es die Sonderbonbons schon."
     if reader.in_battle():
-        return None
-    party = reader.party()
-    if not party:
-        return None                          # Spielstand noch nicht richtig da (Intro)
+        return False, "Bitte erst nach dem Kampf."
+    if not reader.party():
+        return False, "Erst wenn du ein Pokémon im Team hast."
     addr = _pocket(reader, game)
     if not addr:
-        return None
+        return False, "Spielstand nicht gefunden."
     raw = reader.read(addr, SLOTS * 4)
     items = [struct.unpack_from("<HH", raw, i * 4) for i in range(SLOTS)]
     if not all(0 <= it < 1000 and q <= 999 for it, q in items):
-        return None                          # sieht nicht nach der Tasche aus – lieber nichts schreiben
+        return False, "Die Medizin-Tasche sieht unerwartet aus – lieber nichts geändert."
     slot = next((i for i, (it, _) in enumerate(items) if it == RARE_CANDY), None)
     if slot is None:
         slot = next((i for i, (it, _) in enumerate(items) if it == 0), None)
     if slot is None:
-        return None
+        return False, "Die Medizin-Tasche ist voll."
     reader.write(addr + slot * 4, struct.pack("<HH", RARE_CANDY, AMOUNT))
     if reader.read(addr + slot * 4, 4) != struct.pack("<HH", RARE_CANDY, AMOUNT):
-        return None
-    _mark(key)
-    return f"{AMOUNT} Sonderbonbons in die Medizin-Tasche gelegt (einmalig für diesen Spielstand)."
+        return False, "Schreiben hat nicht geklappt."
+    _mark(f"{game}:{tid:08X}")
+    return True, f"{AMOUNT} Sonderbonbons liegen in der Medizin-Tasche."

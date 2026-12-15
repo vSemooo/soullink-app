@@ -367,16 +367,17 @@ class GameWatcher(threading.Thread):
                     except Exception:
                         self.tid = None
                     tracker.tick()
-                    if time.time() - getattr(self, "_bonbon_t", 0) > 5:
-                        self._bonbon_t = time.time()
+                    breq = getattr(self, "bonbon_req", None)
+                    if breq:
+                        self.bonbon_req = None
                         try:
                             import bonbons
-                            msg = bonbons.check(reader, self.game, self.tid)
-                            if msg:
-                                self.log(msg)
-                                self.send({"kind": "hinweis", "text": msg})
+                            breq["res"] = bonbons.give(reader, self.game, self.tid)
+                            if breq["res"][0]:
+                                self.log(breq["res"][1])
                         except Exception as e:
-                            self.log(f"Sonderbonbons: {e}")
+                            breq["res"] = (False, f"Ging nicht: {e}")
+                        breq["ev"].set()
                     bstate = tracker.battle is not None and bool(tracker.battle.get("announced"))
                     if time.time() - last_status > 2 or bstate != getattr(self, "_bstate", None):
                         self._bstate = bstate         # Kampfbeginn/-ende sofort melden, nicht erst nach 2 s

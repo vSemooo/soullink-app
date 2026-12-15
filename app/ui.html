@@ -209,6 +209,7 @@ table.stats tr.sum td{color:var(--mute)}
   <span class="chip" id="partnerchip" hidden></span>
   <div class="sp"></div>
   <button class="tbtn upd" id="updbtn" hidden></button>
+  <button class="tbtn" id="bonbtn" hidden title="Einmal pro Spielstand: 999 Sonderbonbons in die Medizin-Tasche">🍬 999 Sonderbonbons</button>
   <button class="tbtn" data-dlg="rules">ⓘ Regeln</button>
   <button class="tbtn red" id="newrunbtn" data-dlg="newrun" hidden>Neuer Run</button>
  </div>
@@ -596,6 +597,15 @@ document.addEventListener('click',async e=>{if(e.target.id!=='updbtn'||!UPD)retu
   try{await fetch(BACK+'/api/restart',{method:'POST',mode:'no-cors'})}catch(err){}
   setTimeout(()=>{location.href=BACK+'/'},6000)});
 setTimeout(checkUpd,3000);setInterval(checkUpd,120000);
+async function checkBon(){try{const j=await (await fetch(BACK+'/api/bonbons',{cache:'no-store'})).json();const b=$('bonbtn');
+  b.hidden=!j.supported;b.disabled=!!j.given||!j.connected;b.textContent=j.given?'🍬 Sonderbonbons erhalten ✓':'🍬 999 Sonderbonbons';
+  b.title=j.given?'Für diesen Spielstand schon vergeben':!j.connected?'Spiel ist gerade nicht verbunden':'Einmal pro Spielstand: 999 Sonderbonbons in die Medizin-Tasche'}catch(e){}}
+setTimeout(checkBon,2000);setInterval(checkBon,10000);
+document.addEventListener('click',async e=>{if(e.target.id!=='bonbtn')return;const b=e.target;
+  if(!confirm('999 Sonderbonbons in die Medizin-Tasche legen?\n\nGeht nur einmal pro Spielstand. Danach im Spiel speichern, damit sie bleiben.'))return;
+  b.disabled=true;b.textContent='🍬 …';
+  try{const j=await (await fetch(BACK+'/api/bonbons',{method:'POST',body:'{}'})).json();alert(j.error||j.info)}catch(err){alert('Ging nicht.')}
+  checkBon()});
 document.addEventListener('input',e=>{if(e.target.id==='dumpnote')DUMPNOTE=e.target.value});
 async function dumpReq(who){dumpMsg='Wird angefordert …';render();
   try{const j=await (await fetch('/api/dump',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:store.get('sl_code',''),who,note:DUMPNOTE})})).json();

@@ -199,7 +199,7 @@ def switch_rom(rom="", auto_randomize=False):
     if not rom:
         return {"randomize": True, "game": game}
     emulatoren.set_rom(key, rom)
-    ok, info = emulatoren.swap_rom(game, rom)
+    ok, info = emulatoren.swap_rom(game, rom, new_run=True)
     if not ok:
         log(f"Emulator: {info}")
         return {"error": info}
@@ -216,7 +216,7 @@ def _joiner_new_run(game):
 
 
 def public_settings(cfg):
-    return {k: cfg.get(k, "") for k in ("mode", "name", "code", "host", "port", "rom_name", "autostart", "values", "game", "launch_emu", "bonbons")}
+    return {k: cfg.get(k, "") for k in ("mode", "name", "code", "host", "port", "rom_name", "autostart", "values", "game", "launch_emu")}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -312,6 +312,14 @@ class Handler(BaseHTTPRequestHandler):
             if game not in sl.GAMEDATAS:
                 return self._json({"error": "Spiel fehlt"})
             self._json(randomizer.status(game))
+        elif self.path.startswith("/api/bonbons"):
+            import bonbons
+            s = STATE["session"]
+            w = s and s.watcher
+            game = getattr(w, "game", None) if w else None
+            tid = getattr(w, "tid", None) if w else None
+            self._json({"supported": game in bonbons.SUPPORTED, "given": bonbons.given(game, tid) if game else False,
+                        "connected": bool(w and str(getattr(w, "status", "")).startswith("verbunden"))})
         elif self.path.startswith("/api/emu_status"):
             import emulatoren
             self._json(emulatoren.status())
@@ -373,6 +381,17 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(min(n, 100000)) or b"{}")
         except Exception:
             return self._json({"error": "ungültige Anfrage"}, 400)
+        if self.path == "/api/bonbons":
+            s = STATE["session"]
+            w = s and s.watcher
+            if not w or not str(getattr(w, "status", "")).startswith("verbunden"):
+                return self._json({"error": "Das Spiel ist gerade nicht verbunden."})
+            req = {"ev": threading.Event(), "res": None}
+            w.bonbon_req = req
+            if not req["ev"].wait(8):
+                return self._json({"error": "Keine Antwort vom Spiel – nochmal versuchen."})
+            ok, msg = req["res"]
+            return self._json({"ok": True, "info": msg} if ok else {"error": msg})
         if self.path == "/api/run_switch":
             r = switch_rom(str(body.get("rom") or ""))
             return self._json(r)
@@ -482,8 +501,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "Bitte das Spiel auswählen."})
             if "launch" in body:
                 cfg["launch_emu"] = bool(body["launch"])
-            if "bonbons" in body:
-                cfg["bonbons"] = bool(body["bonbons"])
             for k in ("mode", "name", "code", "host", "autostart"):
                 if k in body:
                     cfg[k] = body[k]
