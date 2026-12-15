@@ -127,6 +127,15 @@ class GameChanged(Exception):
 class GameWatcher(threading.Thread):
     """Verbindet sich mit melonDS, liest Ereignisse und gibt sie an send(event) weiter."""
 
+    def hold(self, seconds=900):
+        """Ab jetzt nichts mehr melden und neu verbinden, sobald release() kommt (neue ROM wird geladen)."""
+        self._hold_until = time.time() + seconds
+        self._reset = True
+
+    def release(self):
+        self._hold_until = 0.0
+        self._reset = True
+
     def __init__(self, send, profiles, pid=None, emu_name=None, log=print, only_game=None):
         """profiles: {spiel: {"types": [...], "base": [...]}} – aus der ROM oder Standard."""
         super().__init__(daemon=True)
@@ -137,6 +146,8 @@ class GameWatcher(threading.Thread):
         self.game = "platin"
         self.otid = None
         self.status = "Suche Emulator …"
+        self._hold_until = 0.0          # „Neuer Run“: bis die neue ROM geladen ist, nichts vom alten Spiel melden
+        self._reset = False
         self.types, self.base = GAMEDATA["types"], GAMEDATA["base"]
         self.evos, self.learn, self.caps = GAMEDATA["evos"], GAMEDATA["learn"], GAMEDATA["caps"]
 
@@ -333,7 +344,16 @@ class GameWatcher(threading.Thread):
 
     def _loop(self, connect):
         while not self.stop_ev.is_set():
+            if time.time() < self._hold_until:
+                self.status = "Neuer Run – neue ROM wird geladen …"
+                try:
+                    self.send({"kind": "status", "connected": False, "battle": None, "info": self.status})
+                except Exception:
+                    pass
+                self.stop_ev.wait(1)
+                continue
             try:
+                self._reset = False
                 got = connect()
                 if not got:
                     try:       # Partner/Oberfläche sehen, woran es hängt (z. B. „noch kein Team gefunden“)
@@ -353,6 +373,8 @@ class GameWatcher(threading.Thread):
                 last_status = 0
                 fails = 0
                 while not self.stop_ev.is_set():
+                  if self._reset:
+                    raise GameChanged("neuer Run – verbinde neu")
                   try:
                     req = getattr(self, "dump_req", None)
                     if req:
@@ -727,6 +749,9 @@ def make_handler(store, code, run_ctx=None):
                     return self._json({"error": "Den Run kann nur der Host auf seinem PC wechseln."}, 403)
                 try:
                     if self.path == "/api/run_new":
+                        cb = getattr(store, "on_new_run", None)
+                        if cb:
+                            cb()                  # Spiel-Leser anhalten, bis die neue ROM läuft
                         runs.new_run(run_ctx[0], run_ctx[1], store)
                     else:
                         runs.restore(run_ctx[0], run_ctx[1], str(body.get("file", "")), store)
@@ -870,6 +895,8 @@ class Session:
             old, self._host_run = getattr(self, "_host_run", None), rc
         if old and rc != old:
             self.log("Der Host hat einen neuen Run gestartet.")
+            if self.watcher and getattr(self, "on_new_run", None):
+                self.watcher.hold()
             cb = getattr(self, "on_new_run", None)
             if cb:
                 threading.Thread(target=cb, args=(self.cfg.get("game"),), daemon=True).start()

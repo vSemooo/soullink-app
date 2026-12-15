@@ -40,6 +40,10 @@ def start_session(cfg):
         sess = sl.Session(cfg, log=log)
         sess.on_new_run = _joiner_new_run
         STATE["session"] = sess.start()
+        if sess.store is not None and sess.mode != "join":
+            # „Neuer Run“ im Tracker: Spiel-Leser anhalten, bis switch_rom die neue ROM geladen hat
+            sess.store.on_new_run = lambda: (sl.load_settings().get("launch_emu", True) and sess.watcher
+                                            and sess.watcher.hold())
         STATE["error"] = ""
         log("Tracker gestartet.")
         return ""
@@ -170,6 +174,14 @@ def _rom_key(game, mode, run_summary):
 
 
 def switch_rom(rom="", auto_randomize=False):
+    res = _switch_rom(rom, auto_randomize)
+    s = STATE["session"]
+    if s and s.watcher and not res.get("randomize"):
+        s.watcher.release()              # neu verbinden – jetzt mit der neuen ROM
+    return res
+
+
+def _switch_rom(rom="", auto_randomize=False):
     """Nach „Neuer Run“: ROM für den neuen Run bestimmen (gemerkt → nächste freie → randomisieren) und im
     laufenden Emulator laden. Ohne freie ROM: {"randomize": True} – oder beim Mitspieler gleich eine erzeugen."""
     import emulatoren
@@ -411,6 +423,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "Keine Antwort vom Spiel – nochmal versuchen."})
             ok, msg = req["res"]
             return self._json({"ok": True, "info": msg} if ok else {"error": msg})
+        if self.path == "/api/watch_release":
+            st = STATE["session"]
+            if st and st.watcher:
+                st.watcher.release()
+            return self._json({"ok": True})
         if self.path == "/api/run_switch":
             r = switch_rom(str(body.get("rom") or ""))
             return self._json(r)

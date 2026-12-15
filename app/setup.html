@@ -281,7 +281,7 @@ async function rmPoll(){if(!RM.busy)return;await rmLoad();const G=(RM.r||{}).gen
   if(G.busy||!RM.started)setTimeout(rmPoll,1000)}
 document.addEventListener('input',e=>{if(e.target.id==='rmn'||e.target.id==='rmp')rmCount()});
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!b.closest('#rmodal'))return;
-  if(b.id==='rmclose'||b.id==='rmcancel'){if(!RM.busy){$('rmodal').hidden=true;if(RM.switch&&S&&S.running)openUi(S)}}
+  if(b.id==='rmclose'||b.id==='rmcancel'){if(!RM.busy){$('rmodal').hidden=true;if(RM.switch&&S&&S.running){await fetch('/api/watch_release',{method:'POST',body:'{}'});openUi(S)}}}
   else if(b.id==='rmopen'){const r=await (await fetch('/api/rnd_open',{method:'POST',body:'{}'})).json();if(r.error)alertIn(r.error)}
   else if(b.id==='rmrnqs'){const r=await (await fetch('/api/rnd_rnqs',{method:'POST',body:JSON.stringify({game})})).json();if(r.error)alertIn(r.error);rmLoad()}
   else if(b.id==='rmstop'){await fetch('/api/rnd_stop',{method:'POST',body:JSON.stringify({game})});RM.busy=false;rmLoad()}
