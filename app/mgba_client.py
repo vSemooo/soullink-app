@@ -57,6 +57,28 @@ class MGBAClient:
             raise
         return b"".join(out)
 
+    def can_write(self):
+        """Neuere Skripte (ab SLv2) können schreiben; ältere antworten hier mit Nullen."""
+        try:
+            return self.read(0xFFFFFFFD, 8)[:4] == b"SLv2"
+        except OSError:
+            return False
+
+    def write(self, addr, data):
+        if not self.sock:
+            raise OSError("nicht verbunden")
+        if not self.can_write():
+            raise OSError("Das mGBA-Skript ist noch die alte Version – mGBA einmal über die App neu starten.")
+        data = bytes(data)
+        try:
+            self.sock.sendall(struct.pack("<III", 0xFFFFFFFE, len(data), addr & 0xFFFFFFFF) + data)
+            ok = self._recv(1)
+        except OSError:
+            self.close()
+            raise
+        if ok != b"\1":
+            raise OSError("mGBA hat das Schreiben abgelehnt.")
+
     def still_same(self):
         try:
             return self.read(0xFFFFFFFF, 8)[:4].decode("ascii", "replace") == self.code

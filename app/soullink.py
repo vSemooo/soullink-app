@@ -293,6 +293,7 @@ class GameWatcher(threading.Thread):
             cli.close()
             return None
         reader = (EmeraldReader if game == "e" else FRLGReader)(cli.read, game)
+        reader.write = cli.write                  # für die Sonderbonbons
         try:
             if not reader.party():
                 self.status = "mGBA verbunden – noch kein Pokémon im Team (Spielstand laden / Starter holen)"

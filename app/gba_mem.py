@@ -40,6 +40,8 @@ class EmeraldReader:
     BATTLE_TYPE, BATTLE_OUTCOME, IN_BATTLE = BATTLE_TYPE, BATTLE_OUTCOME, IN_BATTLE
     SAVE1_PTR, STORAGE_PTR, MAP_HEADER = SAVE1_PTR, STORAGE_PTR, MAP_HEADER
     BALLS_OFF, FLAGS_OFF, BADGE_FLAG0 = 0x650, 0x1270, BADGE_FLAG0
+    SAVE2_PTR, KEY_OFF = 0x03005D90, 0xAC            # SaveBlock2: Schlüssel für die Mengen im Beutel
+    ITEMS_OFF, ITEMS_N = 0x560, 30                   # Item-Tasche (Sonderbonbon liegt in Gen 3 hier)
     BALLS_N = 16
     ZONE_MAX = 0xD5
     RESULT_INFERRED = False
@@ -147,6 +149,16 @@ class EmeraldReader:
         except OSError:
             return None
         return p if EWRAM[0] <= p < EWRAM[1] else None
+
+    def bag_key(self):
+        """16-Bit-Schlüssel, mit dem die Mengen im Beutel verschlüsselt sind (None = nicht lesbar)."""
+        try:
+            p = self._u32(self.SAVE2_PTR)
+        except OSError:
+            return None
+        if not EWRAM[0] <= p < EWRAM[1]:
+            return None
+        return self._u32(p + self.KEY_OFF) & 0xFFFF
 
     def zone(self):
         try:
@@ -273,6 +285,8 @@ class FRLGReader(EmeraldReader):
     BATTLE_TYPE, BATTLE_OUTCOME, IN_BATTLE = 0x02022B4C, 0x02023E8A, 0x03003529
     SAVE1_PTR, STORAGE_PTR, MAP_HEADER = 0x03005008, 0x03005010, 0x02036DFC
     BALLS_OFF, FLAGS_OFF, BADGE_FLAG0 = 0x430, 0xEE0, 0x820
+    SAVE2_PTR, KEY_OFF = 0x0300500C, 0xF20
+    ITEMS_OFF, ITEMS_N = 0x310, 42
     BALLS_N = 13
     ZONE_MAX = 0xC5
 
@@ -296,6 +310,7 @@ class FRLGReader(EmeraldReader):
                 return
             if all(EWRAM[0] <= x < EWRAM[1] for x in (a, b, c)):
                 self.SAVE1_PTR, self.STORAGE_PTR, self.IN_BATTLE = base_s1 + sh, base_st + sh, base_ib + sh
+                self.SAVE2_PTR = FRLGReader.SAVE2_PTR + sh
                 self._iwram_ok = True
                 return
 

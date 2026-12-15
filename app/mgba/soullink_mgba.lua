@@ -1,10 +1,13 @@
 -- SoulLink-Tracker: Brücke für mGBA (ab 0.10)
 -- In mGBA: Werkzeuge → Skripting … → Datei → Skript laden … → diese Datei wählen.
 -- Das Skript öffnet einen kleinen Server nur auf diesem PC (127.0.0.1, Port 45990–45999).
--- Der Tracker fragt darüber Speicherbereiche ab; das Skript verändert nichts am Spiel.
+-- Der Tracker fragt darüber Speicherbereiche ab. Geschrieben wird nur auf ausdrücklichen Knopfdruck im Tracker
+-- (z. B. „999 Sonderbonbons“).
 --
 -- Anfrage: 8 Bytes = Adresse (u32, little endian) + Länge (u32)
 -- Antwort: genau <Länge> Bytes. Adresse 0xFFFFFFFF liefert den Spielcode (4 Zeichen) + 4 Null-Bytes.
+-- Adresse 0xFFFFFFFD: Skript-Version („SLv2“ + 4 Null-Bytes).
+-- Adresse 0xFFFFFFFE, Länge n: danach folgen 4 Bytes Zieladresse und n Bytes Daten -> schreiben, Antwort 1 Byte (1 = ok).
 
 local server, port = nil, nil
 local clients = {}
@@ -33,9 +36,20 @@ local function handle(id)
   end
   while #c.buf >= 8 do
     local addr, len = u32(c.buf, 1), u32(c.buf, 5)
+    if addr == 0xFFFFFFFE and #c.buf < 12 + len then break end   -- Schreibauftrag noch nicht vollständig da
     c.buf = c.buf:sub(9)
     local out
-    if addr == 0xFFFFFFFF then
+    if addr == 0xFFFFFFFD then
+      out = "SLv2" .. string.rep("\0", 4)
+    elseif addr == 0xFFFFFFFE then
+      local target = u32(c.buf, 1)
+      local data = c.buf:sub(5, 4 + len)
+      c.buf = c.buf:sub(5 + len)
+      local ok = pcall(function()
+        for i = 1, #data do emu:write8(target + i - 1, data:byte(i)) end
+      end)
+      out = ok and "\1" or "\0"
+    elseif addr == 0xFFFFFFFF then
       -- Spielcode direkt aus dem ROM-Kopf (0x080000AC) lesen, z. B. „BPED“ = Smaragd DE
       local code = "????"
       if emu then
