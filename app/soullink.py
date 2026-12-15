@@ -372,7 +372,7 @@ class GameWatcher(threading.Thread):
                         self.bonbon_req = None
                         try:
                             import bonbons
-                            breq["res"] = bonbons.give(reader, self.game, self.tid)
+                            breq["res"] = bonbons.give(reader, self.game, self.tid, breq.get("again"))
                             if breq["res"][0]:
                                 self.log(breq["res"][1])
                         except Exception as e:

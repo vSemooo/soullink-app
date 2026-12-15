@@ -598,15 +598,16 @@ document.addEventListener('click',async e=>{if(e.target.id!=='updbtn'||!UPD)retu
   setTimeout(()=>{location.href=BACK+'/'},6000)});
 setTimeout(checkUpd,3000);setInterval(checkUpd,120000);
 async function checkBon(){try{const j=await (await fetch(BACK+'/api/bonbons',{cache:'no-store'})).json();const b=$('bonbtn');
-  b.hidden=!j.supported;b.disabled=!!j.given||!j.connected;b.textContent=j.given?'🍬 Sonderbonbons erhalten ✓':'🍬 999 Sonderbonbons';
-  b.title=j.given?'Für diesen Spielstand schon vergeben':!j.connected?'Spiel ist gerade nicht verbunden':'Einmal pro Spielstand: 999 Sonderbonbons in die Medizin-Tasche'}catch(e){}}
+  b.hidden=!j.supported;b.disabled=!j.connected;b.dataset.given=j.given?'1':'';b.textContent=j.given?'🍬 Sonderbonbons ✓':'🍬 999 Sonderbonbons';
+  b.title=!j.connected?'Spiel ist gerade nicht verbunden':j.given?'Schon erhalten – nochmal drücken füllt wieder auf 999 auf (mit Rückfrage)':'999 Sonderbonbons in die Medizin-Tasche'}catch(e){}}
 setTimeout(checkBon,2000);setInterval(checkBon,10000);
 document.addEventListener('click',async e=>{if(e.target.id!=='dumpdir')return;
   try{const j=await (await fetch(BACK+'/api/open_folder',{method:'POST',body:JSON.stringify({which:'abzuege'})})).json();if(j.error)alert(j.error)}catch(err){alert('Ging nicht.')}});
 document.addEventListener('click',async e=>{if(e.target.id!=='bonbtn')return;const b=e.target;
-  if(!confirm('999 Sonderbonbons in die Medizin-Tasche legen?\n\nGeht nur einmal pro Spielstand. Danach im Spiel speichern, damit sie bleiben.'))return;
+  const again=!!b.dataset.given;
+  if(!confirm(again?'Für diesen Spielstand gab es schon Sonderbonbons.\n\nBist du sicher, dass du nochmal auf 999 auffüllen willst?':'999 Sonderbonbons in die Medizin-Tasche legen?\n\nDanach im Spiel speichern, damit sie bleiben.'))return;
   b.disabled=true;b.textContent='🍬 …';
-  try{const j=await (await fetch(BACK+'/api/bonbons',{method:'POST',body:'{}'})).json();alert(j.error||j.info)}catch(err){alert('Ging nicht.')}
+  try{const j=await (await fetch(BACK+'/api/bonbons',{method:'POST',body:JSON.stringify({again})})).json();alert(j.error||j.info)}catch(err){alert('Ging nicht.')}
   checkBon()});
 document.addEventListener('input',e=>{if(e.target.id==='dumpnote')DUMPNOTE=e.target.value});
 async function dumpReq(who){dumpMsg='Wird angefordert …';render();

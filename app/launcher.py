@@ -401,7 +401,7 @@ class Handler(BaseHTTPRequestHandler):
             w = s and s.watcher
             if not w or not str(getattr(w, "status", "")).startswith("verbunden"):
                 return self._json({"error": "Das Spiel ist gerade nicht verbunden."})
-            req = {"ev": threading.Event(), "res": None}
+            req = {"ev": threading.Event(), "res": None, "again": bool(body.get("again"))}
             w.bonbon_req = req
             if not req["ev"].wait(8):
                 return self._json({"error": "Keine Antwort vom Spiel – nochmal versuchen."})

@@ -60,13 +60,14 @@ def given(game, tid):
     return bool(tid) and f"{game}:{tid:08X}{KEY_VER}" in _given()
 
 
-def give(reader, game, tid):
-    """Im Spiel-Thread aufrufen. Gibt (ok, Meldung) zurück."""
+def give(reader, game, tid, again=False):
+    """Im Spiel-Thread aufrufen. Gibt (ok, Meldung) zurück. again=True: auch wenn es schon welche gab
+    (nach Rückfrage im Tracker) – füllt wieder auf 999 auf."""
     if game not in SUPPORTED or not hasattr(reader, "write"):
         return False, "Geht bisher nur in Platin, HeartGold und SoulSilver."
     if not tid:
         return False, "Noch kein Spielstand im Spiel."
-    if given(game, tid):
+    if given(game, tid) and not again:
         return False, "Für diesen Spielstand gab es die Sonderbonbons schon."
     if reader.in_battle():
         return False, "Bitte erst nach dem Kampf."
@@ -87,10 +88,12 @@ def give(reader, game, tid):
     reader.write(addr + slot * 4, struct.pack("<HH", RARE_CANDY, AMOUNT))
     if reader.read(addr + slot * 4, 4) != struct.pack("<HH", RARE_CANDY, AMOUNT):
         return False, "Schreiben hat nicht geklappt."
+    was = given(game, tid)
     _mark(f"{game}:{tid:08X}{KEY_VER}")
     if game == "platin":                      # Rest aus der fehlerhaften Version entfernen
         b = reader.save_base()
         wrong = b + OLD_WRONG_PT
         if b and reader.read(wrong, 4) == struct.pack("<HH", RARE_CANDY, AMOUNT):
             reader.write(wrong, b"\0\0\0\0")
-    return True, f"{AMOUNT} Sonderbonbons liegen in der Medizin-Tasche."
+    return True, (f"Wieder auf {AMOUNT} Sonderbonbons aufgefüllt." if was else
+                  f"{AMOUNT} Sonderbonbons liegen in der Medizin-Tasche.")
