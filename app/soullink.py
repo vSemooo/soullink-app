@@ -728,44 +728,8 @@ class Session:
         self.stop_ev = threading.Event()
 
     def profiles(self):
-        """Typen + Basiswerte je Spiel: aus der eingelesenen (randomisierten) ROM, sonst Original."""
-        prof = {}
-        if self.cfg.get("values") == "original":
-            self.log("Typen und Werte: Original.")
-            return prof
-        rf = os.path.join(DATA_DIR, "soullink_rom.json")
-        if os.path.exists(rf):
-            try:
-                d = json.load(open(rf, encoding="utf-8"))
-                g = GAME_OF_CODE.get(str(d.get("code", ""))[:3])
-                if g:
-                    prof[g] = {k: d[k] for k in ("types", "base", "evos", "learn", "caps") if k in d}
-            except Exception:
-                pass
-        if "platin" not in prof:      # ältere Dateien (nur Platin)
-            old = {}
-            for key, fn in (("types", self.cfg.get("types_file")), ("base", os.path.join(DATA_DIR, "soullink_basiswerte.json"))):
-                if fn and os.path.exists(fn):
-                    try:
-                        v = json.load(open(fn, encoding="utf-8"))
-                        if isinstance(v, list) and len(v) <= 500:
-                            old[key] = v
-                    except Exception:
-                        pass
-            if old:
-                prof["platin"] = old
-        rom = self.cfg.get("rom")
-        if rom:
-            try:
-                from romdata import read_rom_file
-                d = read_rom_file(rom)
-                g = GAME_OF_CODE.get(d["code"][:3])
-                if g:
-                    prof[g] = {k: d[k] for k in ("types", "base", "evos", "learn", "caps")}
-                    self.log("Typen und Basiswerte aus der ROM geladen.")
-            except Exception as e:
-                self.log(f"ROM konnte nicht gelesen werden ({e}) – nutze Original-Werte.")
-        return prof
+        """Typen + Basiswerte: immer die Originalwerte (Einlesen randomisierter ROMs wurde entfernt)."""
+        return {}
 
     def start(self, with_game=True):
         c = self.cfg

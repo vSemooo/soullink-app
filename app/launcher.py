@@ -130,6 +130,19 @@ def detect_emus():
     return out
 
 
+def _numbers():
+    """Run-Nummern vergeben (wie /api/state), damit der ROM-Schlüssel stimmt."""
+    s = STATE["session"]
+    try:
+        if s and s.store:
+            with s.store.lock:
+                runs.ensure_numbers(sl.DATA_DIR, s.store.run.s)
+        else:
+            runs.ensure_numbers(sl.DATA_DIR, None, runs.run_path(sl.DATA_DIR, sl.load_settings()))
+    except Exception:
+        pass
+
+
 def _rom_key(game, mode, run_summary):
     """Schlüssel, unter dem die ROM des Runs gemerkt wird. Noch nicht angelegter Run: nächste freie Nummer."""
     import emulatoren
@@ -205,6 +218,32 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
             except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
                 pass
+        elif self.path.startswith("/api/roms") or self.path.startswith("/api/rom_choices"):
+            import rombib
+            from urllib.parse import urlparse, parse_qs
+            q = parse_qs(urlparse(self.path).query)
+            cfg = sl.load_settings()
+            mode = q.get("mode", [""])[0] or cfg.get("mode") or "solo"
+            _numbers()
+            if self.path.startswith("/api/roms"):
+                cur = {}
+                for g in sl.GAMEDATAS:
+                    try:
+                        r = runs.current(sl.DATA_DIR, dict(cfg, mode=mode, game=g))
+                        if r and r.get("nr"):
+                            cur[g] = r["nr"]
+                    except Exception:
+                        pass
+                self._json(rombib.library(cur))
+            else:
+                game = q.get("game", [""])[0]
+                if game not in sl.GAMEDATAS:
+                    return self._json({"error": "Spiel fehlt"})
+                s = STATE["session"]
+                r = runs.summary(s.store.run.s) if s and s.store and s.cfg.get("game") == game else \
+                    runs.current(sl.DATA_DIR, dict(cfg, mode=mode, game=game))
+                key = _rom_key(game, mode, r)
+                self._json(dict(rombib.choices(game, key), key=key, nr=(r or {}).get("nr")))
         elif self.path.startswith("/api/emu_status"):
             import emulatoren
             self._json(emulatoren.status())
@@ -262,32 +301,32 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "Neustart geht nur in der installierten App."})
             updater.restart()
             return self._json({"ok": True})
-        if self.path.startswith("/api/rom"):
-            data = self.rfile.read(n)
-            try:
-                from romdata import read_rom_bytes
-                rd = read_rom_bytes(data)
-                code, types = rd["code"], rd["types"]
-            except ImportError:
-                return self._json({"error": "Zum Lesen der ROM fehlt das Paket ndspy (pip install ndspy)."})
-            except Exception as e:
-                return self._json({"error": f"ROM konnte nicht gelesen werden: {e}"})
-            from urllib.parse import unquote
-            name = unquote(self.headers.get("X-File-Name", "ROM"))[:120]
-            path = os.path.join(sl.DATA_DIR, "soullink_rom.json")
-            json.dump(rd, open(path, "w", encoding="utf-8"))
-            game = sl.GAME_OF_CODE.get(code[:3], "platin")
-            ref = sl.GAMEDATAS[game]
-            changed = sum(1 for a, b in zip(types, ref["types"]) if a != b)
-            cfg = sl.load_settings()
-            cfg.update({"rom_name": name, "rom": ""})
-            sl.save_settings(cfg)
-            log(f"ROM gelesen: {name} ({ref['title']}, {code}), {changed} Arten mit geänderten Typen.")
-            return self._json({"ok": True, "name": name, "code": code, "changed": changed})
         try:
             body = json.loads(self.rfile.read(min(n, 100000)) or b"{}")
         except Exception:
             return self._json({"error": "ungültige Anfrage"}, 400)
+        if self.path.startswith("/api/lib_"):
+            import rombib
+            if self.path == "/api/lib_folder_add":
+                d = str(body.get("path") or "").strip().strip('"') or rombib.pick_folder()
+                if d and not rombib.add_folder(d):
+                    return self._json({"error": f"Ordner nicht gefunden: {d}"})
+                if d:
+                    log(f"ROM-Ordner hinzugefügt: {d}")
+                return self._json({"ok": True, "path": d})
+            if self.path == "/api/lib_folder_remove":
+                rombib.remove_folder(str(body.get("path") or ""))
+                return self._json({"ok": True})
+            if self.path == "/api/lib_rescan":
+                rombib.scan(force=True)
+                return self._json({"ok": True})
+            if self.path == "/api/lib_original":
+                g = body.get("game")
+                if g not in sl.GAMEDATAS:
+                    return self._json({"error": "Unbekanntes Spiel."})
+                rombib.set_original(g, str(body.get("path") or ""))
+                return self._json({"ok": True})
+            return self._json({"error": "nicht gefunden"}, 404)
         if self.path.startswith("/api/emu_"):
             import emulatoren
             con = body.get("con")
@@ -330,8 +369,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "nicht gefunden"}, 404)
         if self.path == "/api/start":
             cfg = sl.load_settings()
-            if body.get("values") in ("original", "custom"):
-                cfg["values"] = body["values"]
+            cfg["values"] = "original"         # randomisierte Typen/Werte gibt es nicht mehr
             if body.get("game") in sl.GAMEDATAS:
                 cfg["game"] = body["game"]
             if cfg.get("game") not in sl.GAMEDATAS:
@@ -360,6 +398,7 @@ class Handler(BaseHTTPRequestHandler):
                     import emulatoren
                     rom = str(body.get("rom") or "")
                     s = STATE["session"]
+                    _numbers()
                     try:
                         key = _rom_key(cfg["game"], cfg.get("mode"),
                                        runs.summary(s.store.run.s) if s and s.store else None)
@@ -406,17 +445,6 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     log(f"Beenden: {e}")
                 STATE["session"] = None
-            return self._json({"ok": True})
-        if self.path == "/api/forget_rom":
-            cfg = sl.load_settings()
-            for k in ("types_file", "rom_name", "rom"):
-                cfg.pop(k, None)
-            sl.save_settings(cfg)
-            for fn in ("soullink_rom.json", "soullink_typen.json", "soullink_basiswerte.json"):
-                try:
-                    os.remove(os.path.join(sl.DATA_DIR, fn))
-                except OSError:
-                    pass
             return self._json({"ok": True})
         if self.path == "/api/quit":
             self._json({"ok": True})
