@@ -535,6 +535,44 @@ def _win_swap(pid, rom, log):
     return True
 
 
+def _win_stop(pid, log):
+    """Azahar: laufendes Spiel anhalten (Emulation → Stopp, Taste F5), Fenster bleibt offen.
+    Nötig, bevor der 3DS-Spielstand verschoben wird – sonst stürzt das laufende Spiel ab."""
+    import ctypes
+    from ctypes import wintypes
+    u32 = ctypes.WinDLL("user32", use_last_error=True)
+    WNDENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    wins = []
+
+    def cb(h, _):
+        p = wintypes.DWORD()
+        u32.GetWindowThreadProcessId(h, ctypes.byref(p))
+        if p.value == pid and u32.IsWindowVisible(h):
+            r = wintypes.RECT()
+            u32.GetWindowRect(h, ctypes.byref(r))
+            wins.append((h, (r.right - r.left) * (r.bottom - r.top)))
+        return True
+    u32.EnumWindows(WNDENUM(cb), 0)
+    if not wins:
+        return False
+    main = max(wins, key=lambda w: w[1])[0]
+    u32.keybd_event(0x12, 0, 0, 0)
+    u32.keybd_event(0x12, 0, 2, 0)
+    u32.SetForegroundWindow(main)
+    time.sleep(0.4)
+    u32.keybd_event(0x74, 0, 0, 0)                       # F5 = Emulation stoppen
+    u32.keybd_event(0x74, 0, 2, 0)
+    time.sleep(0.8)
+    fg = u32.GetForegroundWindow()                       # Rückfrage „Emulation wirklich stoppen?“ -> Enter
+    p = wintypes.DWORD()
+    u32.GetWindowThreadProcessId(fg, ctypes.byref(p))
+    if p.value == pid and fg != main:
+        u32.keybd_event(0x0D, 0, 0, 0)
+        u32.keybd_event(0x0D, 0, 2, 0)
+    time.sleep(1.2)
+    return True
+
+
 def _kill(pid):
     try:
         if os.name == "nt":
@@ -591,6 +629,11 @@ def swap_rom(game, rom, new_run=False):
     pids = _emu_pids(con)
     name = EMUS[con]["name"]
     if new_run and con == "3ds":
+        if pids and os.name == "nt":
+            try:
+                _win_stop(pids[0], _log)                   # erst das laufende Spiel anhalten (sonst Absturz)
+            except Exception as ex:
+                _log(f"Azahar anhalten ging nicht ({ex}).")
         ok, info = archive_3ds_save(game)
         if not ok:                                         # Datei noch von Azahar geöffnet: schließen, nochmal
             for p in pids:
