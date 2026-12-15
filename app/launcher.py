@@ -425,6 +425,18 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/lib_rescan":
                 rombib.scan(force=True)
                 return self._json({"ok": True})
+            if self.path == "/api/lib_delete":
+                st = STATE["session"]
+                key = None
+                if st:
+                    try:
+                        key = _rom_key(st.cfg.get("game"), st.mode, runs.summary(st.store.run.s) if st.store else None)
+                    except Exception:
+                        key = None
+                err = rombib.delete_rom(str(body.get("path") or ""), key)
+                return self._json({"error": err} if err else {"ok": True})
+            if self.path == "/api/lib_files":
+                return self._json({"files": [os.path.basename(f) for f in rombib.related_files(str(body.get("path") or ""))]})
             if self.path == "/api/lib_original":
                 g = body.get("game")
                 if g not in sl.GAMEDATAS:

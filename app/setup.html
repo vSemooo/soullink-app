@@ -72,7 +72,7 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
 .chip button{background:none;border:0;color:var(--mute);padding:0 4px}
 .libg{border-top:1px solid #1e2333;padding:9px 0}
 .libg summary{display:flex;justify-content:space-between;color:var(--ink);font-size:13px}
-.libf{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:4px 0 4px 14px;font-size:12px}
+.libf{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;align-items:center;padding:4px 0 4px 14px;font-size:12px}
 .libf .n{font-family:Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tag{font-size:11px;padding:2px 8px;border-radius:20px;white-space:nowrap}
 .tag.o{background:#20263a;color:#c9cfe2}.tag.r{background:#1a2c45;color:#8fc1ff}.tag.f{background:#1d3b2a;color:#5be08a}.tag.u{background:#33202a;color:#ff9fb0}
@@ -322,7 +322,7 @@ async function loadLib(force){if($('libpanel').hidden)return;
   $('libfolders').innerHTML=L.folders.map(d=>`<span class="chip">${esc(d)}<button data-delf="${esc(d)}" type="button" title="Entfernen">✕</button></span>`).join('')+'<button class="btn mini" id="libadd" type="button">+ Ordner</button>';
   $('libgames').innerHTML=!L.games.length?`<div class="muted" style="padding:8px 0">${L.folders.length?'Keine unterstützten ROMs in diesen Ordnern gefunden.':'Noch kein Ordner eingetragen.'}</div>`:
     L.games.map(g=>`<details class="libg"${g.game===game?' open':''}><summary><b>${esc(g.title)}</b><span class="muted">${g.n_orig?'1 Original · ':''}${g.n_rand} randomisiert (${g.n_free} frei)</span></summary>`+
-      g.files.map(f=>`<div class="libf"><span class="n" title="${esc(f.path)}">${esc(f.name)}</span>${LIBTAG(f)}${f.original?`<button class="btn mini" data-unorig="${g.game}" type="button">Kein Original</button>`:`<button class="btn mini" data-orig="${g.game}" data-path="${esc(f.path)}" type="button">Als Original</button>`}</div>`).join('')+'</details>').join('');
+      g.files.map(f=>`<div class="libf"><span class="n" title="${esc(f.path)}">${esc(f.name)}</span>${LIBTAG(f)}${f.original?`<button class="btn mini" data-unorig="${g.game}" type="button">Kein Original</button>`:`<button class="btn mini" data-orig="${g.game}" data-path="${esc(f.path)}" type="button">Als Original</button>`}${f.original?'':`<button class="btn mini" data-del="${esc(f.path)}" type="button" title="In den Papierkorb">🗑</button>`}</div>`).join('')+'</details>').join('');
 }
 let S=null,runAsk=false;
 function renderRun(){if(!S)return;const r=S.run;romKey=(S.rom_file||{}).key||'';renderLaunch();
@@ -366,6 +366,9 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
   else if(b.id==='libadd'){const r=await (await fetch('/api/lib_folder_add',{method:'POST',body:'{}'})).json();if(r.error)showErr(r.error);loadLib(true);loadChoices(true)}
   else if(d.delf!==undefined){await fetch('/api/lib_folder_remove',{method:'POST',body:JSON.stringify({path:d.delf})});loadLib(true);loadChoices(true)}
   else if(d.orig){await fetch('/api/lib_original',{method:'POST',body:JSON.stringify({game:d.orig,path:d.path})});loadLib();loadChoices(true)}
+  else if(d.del){const fl=(await (await fetch('/api/lib_files',{method:'POST',body:JSON.stringify({path:d.del})})).json()).files||[];
+    if(!confirm('In den Papierkorb verschieben?\n\n'+fl.join('\n')+(fl.length>1?'\n\n(inkl. Spielstand)':'')))return;
+    const r=await (await fetch('/api/lib_delete',{method:'POST',body:JSON.stringify({path:d.del})})).json();if(r.error)showErr(r.error);else showErr('');loadLib();loadChoices(true)}
   else if(d.unorig){await fetch('/api/lib_original',{method:'POST',body:JSON.stringify({game:d.unorig,path:''})});loadLib();loadChoices(true)}
   else if(b.id==='emubtn'){$('emupanel').hidden=!$('emupanel').hidden;renderEmus();if(!$('emupanel').hidden)loadEmus()}
   else if(b.id==='emuscan'){b.textContent='Suche …';await loadEmus(true);b.textContent='↻ Erneut suchen'}

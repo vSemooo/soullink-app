@@ -6,6 +6,7 @@ Gespeichert in daten/emulatoren.json (zusammen mit den Emulator-Pfaden):
   roms:       {Run-Schlüssel: Pfad} – welche ROM zu welchem Run gehört (siehe emulatoren.rom_key)
 Jeder Spieler hat seine eigene Bibliothek – nichts davon wird mit dem Partner geteilt.
 """
+import glob
 import os
 import struct
 import threading
@@ -228,3 +229,62 @@ def pick_folder():
     t.start()
     t.join()
     return os.path.normpath(result["p"]) if result["p"] else ""
+
+
+SAVE_EXTS = (".sav", ".dsv", ".srm", ".ss0", ".ss1", ".ss2", ".ss3", ".ss4", ".ss5", ".ss6", ".ss7", ".ss8", ".ss9",
+             ".ml1", ".ml2", ".ml3", ".ml4", ".ml5", ".ml6", ".ml7", ".ml8", ".ml9", ".mln")
+
+
+def related_files(path):
+    """Die ROM und Dateien gleichen Namens daneben (Spielstände, Savestates, Logs)."""
+    stem = os.path.splitext(path)[0]
+    out = [path]
+    for f in glob.glob(glob.escape(stem) + ".*"):
+        if f != path and (f.lower().endswith(SAVE_EXTS) or f.lower().endswith(".log")):
+            out.append(f)
+    return out
+
+
+def _to_trash(paths):
+    """In den Papierkorb verschieben (Windows), sonst löschen."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        class SHFILEOPSTRUCTW(ctypes.Structure):
+            _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
+                        ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_uint16), ("fAnyOperationsAborted", wintypes.BOOL),
+                        ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
+        op = SHFILEOPSTRUCTW()
+        op.wFunc = 3                                    # FO_DELETE
+        op.pFrom = "\0".join(os.path.abspath(p) for p in paths) + "\0\0"
+        op.fFlags = 0x40 | 0x10 | 0x400 | 0x4           # ALLOWUNDO | NOCONFIRMATION | NOERRORUI | SILENT
+        r = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+        if r != 0:
+            raise OSError(f"Papierkorb-Fehler {r}")
+        return
+    for p in paths:
+        os.remove(p)
+
+
+def delete_rom(path, current_key=None):
+    """ROM (mit gleichnamigen Spielständen) in den Papierkorb. Nicht: Original, ROM des laufenden Runs."""
+    if not path or not os.path.isfile(path):
+        return "Datei nicht gefunden."
+    c = em.load()
+    if any(_same(p, path) for p in (c.get("original") or {}).values()):
+        return "Das ist eine Original-ROM – erst „Kein Original“ wählen."
+    if current_key and _same((c.get("roms") or {}).get(current_key), path):
+        return "Mit dieser ROM läuft gerade dein Run – die bleibt."
+    files = related_files(path)
+    try:
+        _to_trash(files)
+    except OSError as ex:
+        return f"Löschen ging nicht (ist die ROM noch im Emulator offen?): {ex}"
+    with em._LOCK:
+        c = em.load()
+        c["roms"] = {k: v for k, v in (c.get("roms") or {}).items() if not _same(v, path)}
+        em.save(c)
+    em._log(f"In den Papierkorb: {', '.join(os.path.basename(f) for f in files)}")
+    scan(force=True)
+    return ""
