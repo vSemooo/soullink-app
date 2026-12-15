@@ -29,13 +29,16 @@ def _pocket(reader, game):
     if not b:
         return None
     if game == "platin":
-        return b + 0xD5D0 + 0xB4C           # allgemeiner Block (Team bei +0xA0) + Medizin-Tasche
+        return b + GENERAL_PT + 0xB4C        # allgemeiner Block + Medizin-Tasche (Bälle liegen bei +0xCEC)
     if game in ("hg", "ss"):
         return b + 0xB74
     return None
 
 
 SUPPORTED = ("platin", "hg", "ss")
+GENERAL_PT = 0xD5D8          # Platin: Beginn des allgemeinen Blocks relativ zu save_base (Team-Struktur bei +0x98)
+OLD_WRONG_PT = 0xD5D0 + 0xB4C   # bis 0.6.3 hier falsch geschrieben (Post-Tasche) – wird aufgeräumt
+KEY_VER = ":2"               # Einträge aus der fehlerhaften Version zählen nicht
 
 
 def _given():
@@ -54,7 +57,7 @@ def _mark(key):
 
 
 def given(game, tid):
-    return bool(tid) and f"{game}:{tid:08X}" in _given()
+    return bool(tid) and f"{game}:{tid:08X}{KEY_VER}" in _given()
 
 
 def give(reader, game, tid):
@@ -84,5 +87,10 @@ def give(reader, game, tid):
     reader.write(addr + slot * 4, struct.pack("<HH", RARE_CANDY, AMOUNT))
     if reader.read(addr + slot * 4, 4) != struct.pack("<HH", RARE_CANDY, AMOUNT):
         return False, "Schreiben hat nicht geklappt."
-    _mark(f"{game}:{tid:08X}")
+    _mark(f"{game}:{tid:08X}{KEY_VER}")
+    if game == "platin":                      # Rest aus der fehlerhaften Version entfernen
+        b = reader.save_base()
+        wrong = b + OLD_WRONG_PT
+        if b and reader.read(wrong, 4) == struct.pack("<HH", RARE_CANDY, AMOUNT):
+            reader.write(wrong, b"\0\0\0\0")
     return True, f"{AMOUNT} Sonderbonbons liegen in der Medizin-Tasche."
