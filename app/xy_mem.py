@@ -29,7 +29,7 @@ ZONE_OFF = 0x1C
 ZONE_FALLBACK = 0x081828EC
 BADGE_ADDR = 0x08C6A6A0      # Orden-Bits (Geld steht 4 Bytes davor)
 SAVE_BASE = BADGE_ADDR - 0x420C   # Spielstand im RAM (Misc-Block 0x4200: Geld +8, Orden +C)
-BAG_ITEMS = SAVE_BASE + 0x400     # Beutel-Tasche „Items“ (400 Einträge à Item-ID u16 + Anzahl u16)
+BAG_ITEMS = 0x08C67554           # Beutel-Tasche „Items“ (400 Einträge à Item-ID u16 + Anzahl u16) – Abzug Y 15.12.2026: Pokébälle hier, Medizin +0x968
 BATTLE_LOC = (0x08803BEA, 0x08803DEA)   # Kampf-Ort (Orts-ID, u16) – zwei Kopien in den Kampf-Einstellungen
 BALL_IDS = set(range(1, 17)) | set(range(492, 501)) | {576}
 
