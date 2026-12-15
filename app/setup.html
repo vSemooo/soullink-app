@@ -203,7 +203,7 @@ const GAMES={gba:[['e','Pokémon Smaragd','Hoenn · noch im Test','#2e8b57','Sm'
 let con=null,game=null,mode=null,built=false,EM={};
 let cur=1;const MODE_N={host:'Host',join:'Beitreten',solo:'Solo'};
 function canGo(n){return n<=1||(n<=2&&!!con)||(n<=3&&!!con&&!!game)||(n<=4&&!!con&&!!game&&!!mode&&!!$('name').value.trim()&&(mode!=='join'||!!$('host').value.trim()))}
-function go(n){if(!canGo(n))return;cur=n;for(let i=1;i<=4;i++)$('st'+i).hidden=i!==n;if(n===4)loadRun();stages();window.scrollTo({top:0})}
+function go(n){if(!canGo(n))return;if(n<cur){if(n<=3){mode=null;setMode(null)}if(n<=2){game=null;renderGames()}if(n<=1){con=null;renderConsoles();renderGames()}}cur=n;for(let i=1;i<=4;i++)$('st'+i).hidden=i!==n;if(n===4)loadRun();stages();window.scrollTo({top:0})}
 function stages(){const C=CONSOLES.find(c=>c[0]===con),G=(GAMES[con]||[]).find(g=>g[0]===game);
   const cf=C&&coverFile(C[1]),nm=$('name').value.trim();
   const v=[C?(cf?`<img src="/covers/${encodeURIComponent(cf)}" alt="">`:`<div class="${C[3]}"></div>`)+`<span class="v">${esc(C[1].replace('Nintendo ',''))}</span>`:'<span class="v">wählen …</span>',
@@ -230,7 +230,7 @@ function renderGames(){const list=(GAMES[con]||[]).slice().sort((a,b)=>GEN_OF[a[
   setHTML($('games'),list.length?list.map(([k,n,reg,c,s])=>{const det=(EM[con]||{}).game===k;const g=GEN_OF[k];const hd=g!==last?`<div class="genhd">Gen ${g}</div>`:'';last=g;
     return hd+`<button class="tile" type="button" data-game="${k}" aria-pressed="${game===k}" style="--c:${c}99">${det?'<span class="run">✓ läuft</span>':''}<div class="art"><img src="${coverUrl(k)}" alt="" loading="lazy"></div><div class="t"><b>${n}</b><small>${reg}</small></div></button>`}).join('')
     :'<span class="muted">Erst die Konsole wählen.</span>');stages()}
-function setCon(k){if(con!==k){con=k;if(!(GAMES[k]||[]).some(g=>g[0]===game)){game=(EM[k]||{}).game||null}}renderConsoles();renderGames();loadRun()}
+function setCon(k){if(con!==k){con=k;game=null}renderConsoles();renderGames();loadRun()}
 function setGame(g){game=g;renderGames();loadRun()}
 function setMode(m){mode=m;pressed('[data-mode]','mode',m);$('hostbox').hidden=m!=='join';$('codebox').hidden=m==='solo';$('ipbox').hidden=m!=='host';
   $('start').textContent=m==='join'?'Verbinden':'Run starten';loadRun()}
@@ -365,10 +365,7 @@ async function poll(){
   let s;try{s=await (await fetch('/api/state?'+new URLSearchParams(Object.assign(mode?{mode}:{},game?{game}:{})),{cache:'no-store'})).json()}catch(e){$('runtitle').textContent='Tracker beendet';return}
   S=s;
   try{EM=await (await fetch('/api/emus',{cache:'no-store'})).json()}catch(e){}
-  if(!built){built=true;const c=s.settings||{};$('name').value=c.name||'';$('code').value=c.code||'';$('host').value=c.host||'';$('auto').checked=!!c.autostart;$('launch').checked=c.launch_emu!==false;
-    if(c.mode)setMode(c.mode);
-    const det=EM['3ds']&&EM['3ds'].running?'3ds':EM.ds&&EM.ds.running?'ds':EM.gba&&EM.gba.running?'gba':null;
-    con=CON_OF[c.game]||det||'ds';game=c.game&&CON_OF[c.game]===con?c.game:(EM[con]||{}).game||null}
+  if(!built){built=true;const c=s.settings||{};$('name').value=c.name||'';$('code').value=c.code||'';$('host').value=c.host||'';$('auto').checked=!!c.autostart;$('launch').checked=c.launch_emu!==false;}
   if(document.activeElement&&document.activeElement.closest&&!document.activeElement.closest('#consoles,#games')){renderConsoles();renderGames()}else if(!document.activeElement||document.activeElement===document.body){renderConsoles();renderGames()}
   $('ips').innerHTML=(s.ips.length?s.ips:['(keine – Hamachi/Radmin an?)']).map(ip=>`<code>${esc(ip)}</code>`).join('');
   $('form').hidden=s.running;$('running').hidden=!s.running;
