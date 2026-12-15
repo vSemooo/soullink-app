@@ -455,6 +455,11 @@ class Run:
                     self.s["new_save"] = None
                     pend = None
                     self.log(slot, f"{p['name']} spielt wieder den Spielstand dieses Runs.")
+            elif not self.started(slot) and not (pend and pend.get("slot") == slot):
+                # Challenge hat für diesen Spieler noch nicht begonnen (z. B. direkt nach „Neuer Run“, als noch
+                # kurz der alte Spielstand lief): neue Trainer-ID einfach übernehmen, nicht nachfragen
+                p["tid"] = tid
+                self.log(slot, f"Spielstand von {p['name']} für diesen Run übernommen.")
             elif not (pend and pend.get("slot") == slot and pend.get("new") == tid):
                 pend = self.s["new_save"] = {"slot": slot, "name": p["name"], "old": p["tid"], "new": tid,
                                              "t": time.time()}
