@@ -24,6 +24,7 @@ class AzaharRPC:
         self.s.settimeout(timeout)
         self.ver, self.chunk = 1, 32
         self.title = None           # Titel-ID des laufenden Spiels (wenn bekannt)
+        self.pid = None
         self.lock = threading.Lock()
 
     # ---------- Grundlagen ----------
@@ -94,7 +95,8 @@ class AzaharRPC:
         if not procs:
             return
         games = [p for p in procs if (p[1] >> 32) == 0x00040000] or [max(procs)]
-        pid, self.title = games[0]
+        pid, self.title = max(games)              # neuester Prozess (nach ROM-Wechsel hat das Spiel eine neue PID)
+        self.pid = pid
         self._req(4, 1, pid)
 
     # ---------- Lesen ----------
@@ -144,6 +146,11 @@ class AzaharRPC:
         except OSError:
             return False
         if self.title and procs and not any(t == self.title for _p, t in procs):
+            return False
+        # Neue ROM im selben Fenster geladen (z. B. „Neuer Run“): gleiches Spiel, aber neuer Prozess ->
+        # neu verbinden, sonst liest der Tracker weiter beim alten Prozess
+        games = [p for p, t in procs if (t >> 32) == 0x00040000]
+        if getattr(self, "pid", None) is not None and games and max(games) != self.pid:
             return False
         return self._probe()
 
