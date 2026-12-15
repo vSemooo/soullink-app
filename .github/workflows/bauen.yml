@@ -38,12 +38,14 @@ jobs:
       - name: SoulLink.exe bauen
         shell: pwsh
         run: |
-          $P = "app"
+          # Alle Pfade absolut: PyInstaller sucht relative Angaben sonst neben der .spec-Datei (Ordner build)
+          $R = (Get-Location).Path
+          $P = Join-Path $R "app"
           $data = @("ui.html","setup.html","overlay.html","orte_xy.json") + (Get-ChildItem "$P\gamedata_*.json" | ForEach-Object { $_.Name })
           $add = @(); foreach ($d in $data) { $add += "--add-data"; $add += "$P\$d;." }
           python -m PyInstaller --noconfirm --onefile --windowed --name SoulLink `
-            --icon starter\SoulLink.ico --paths $P --distpath bauen\ausgabe --workpath build --specpath build `
-            @add starter\start_app.py
+            --icon "$R\starter\SoulLink.ico" --paths $P --distpath "$R\bauen\ausgabe" --workpath "$R\build" --specpath "$R\build" `
+            @add "$R\starter\start_app.py"
           if (!(Test-Path bauen\ausgabe\SoulLink.exe)) { throw "SoulLink.exe wurde nicht gebaut" }
 
       - name: Installer bauen
