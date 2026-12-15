@@ -180,12 +180,16 @@ class PlatinReader:
 
     def find_battle_mons(self, party):
         """Sucht im Kampf die aktiven BattleMon-Strukturen der eigenen Pokémon (live KP/AP/Status).
-        Liefert {pid: adresse}."""
+        Liefert {pid: adresse}.
+        Im Speicher liegen oft noch Reste aus früheren Kämpfen mit gleicher Art/Level/KP-Max (z. B. „schläft“
+        und volle KP vom letzten Kampf). Darum alle Treffer sammeln und den nehmen, der am besten zum Team
+        passt (KP, AP, Status wie zu Kampfbeginn)."""
         lo, hi = 0x02200000, 0x02400000
         ram = self.read(lo, hi - lo)
         found = {}
         for m in party:
             key = struct.pack("<I", m["pid"])
+            best = None
             i = ram.find(key)
             while i >= 0:
                 base = i - 104
@@ -193,9 +197,14 @@ class PlatinReader:
                         struct.unpack_from("<H", ram, base)[0] == m["species"] and \
                         struct.unpack_from("<I", ram, base + 80)[0] == m.get("maxhp") and \
                         ram[base + 52] == m.get("level"):
-                    found[m["pid"]] = lo + base
-                    break
+                    hp = struct.unpack_from("<i", ram, base + 76)[0]
+                    score = (hp == m.get("hp")) * 2 + (list(ram[base + 44:base + 48]) == m.get("pp")) + \
+                        (struct.unpack_from("<I", ram, base + 108)[0] == m.get("status"))
+                    if best is None or score > best[0]:
+                        best = (score, lo + base)
                 i = ram.find(key, i + 1)
+            if best:
+                found[m["pid"]] = best[1]
         return found
 
     def read_battle_mon(self, addr, pid):
@@ -322,10 +331,11 @@ class EventTracker:
     def _live_player(self, b, mons, now):
         """Live-KP der eigenen Pokémon im Kampf, K.O.s und Niederlage sofort melden."""
         r = self.r
-        if now - b.get("bm_scan", -99) > 2.0:
+        missing = [m for m in mons if m["pid"] not in b.get("bm", {})]
+        if missing and now - b.get("bm_scan", -99) > 2.0:
             b["bm_scan"] = now
             try:
-                found = r.find_battle_mons(mons)
+                found = r.find_battle_mons(missing)       # einmal gefunden: Adresse für den ganzen Kampf behalten
                 b.setdefault("bm", {}).update(found)
             except Exception:
                 pass
@@ -335,6 +345,8 @@ class EventTracker:
             if live and 0 <= live["hp"] <= live["maxhp"] == m.get("maxhp"):
                 b.setdefault("live", {})[m["pid"]] = live
             else:
+                if a and live is None:
+                    b["bm"].pop(m["pid"], None)           # Struktur gilt nicht mehr -> neu suchen
                 live = b.get("live", {}).get(m["pid"])     # kurz nicht gefunden: letzten Wert behalten
             if live:
                 m.update(live)
