@@ -14,6 +14,27 @@ beim Start selbst.
 import io
 import json
 import os
+
+def _idna_fallback():
+    """Notnagel: fehlt in der EXE das Modul encodings.idna, gehen weder Netzwerk noch Server.
+    Dann einen einfachen idna-Codec nachrüsten (reicht für normale ASCII-Hostnamen)."""
+    import codecs
+    try:
+        codecs.lookup("idna")
+        return
+    except LookupError:
+        pass
+
+    def enc(s, errors="strict"):
+        return s.encode("ascii", errors), len(s)
+
+    def dec(b, errors="strict"):
+        return bytes(b).decode("ascii", errors), len(b)
+    info = codecs.CodecInfo(enc, dec, name="idna")
+    codecs.register(lambda n: info if n in ("idna", "idna2003") else None)
+
+
+_idna_fallback()
 import shutil
 import subprocess
 import sys

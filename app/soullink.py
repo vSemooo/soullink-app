@@ -16,6 +16,27 @@ import argparse
 import json
 import urllib.parse
 import os
+
+def _idna_fallback():
+    """Notnagel: fehlt in der EXE das Modul encodings.idna, gehen weder Netzwerk noch Server.
+    Dann einen einfachen idna-Codec nachrüsten (reicht für normale ASCII-Hostnamen)."""
+    import codecs
+    try:
+        codecs.lookup("idna")
+        return
+    except LookupError:
+        pass
+
+    def enc(s, errors="strict"):
+        return s.encode("ascii", errors), len(s)
+
+    def dec(b, errors="strict"):
+        return bytes(b).decode("ascii", errors), len(b)
+    info = codecs.CodecInfo(enc, dec, name="idna")
+    codecs.register(lambda n: info if n in ("idna", "idna2003") else None)
+
+
+_idna_fallback()
 import queue
 import struct
 import sys
@@ -449,6 +470,14 @@ def save_dump(name, data):
 class QuietServer(ThreadingHTTPServer):
     """Wie ThreadingHTTPServer, aber ohne Fehlerausgabe, wenn der Browser eine Anfrage abbricht."""
     daemon_threads = True
+
+    def server_bind(self):
+        # wie HTTPServer.server_bind, aber ohne socket.getfqdn() (langsam und braucht den idna-Codec)
+        import socketserver
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
 
     def handle_error(self, request, client_address):
         import sys

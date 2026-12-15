@@ -45,7 +45,7 @@ jobs:
           $add = @(); foreach ($d in $data) { $add += "--add-data"; $add += "$P\$d;." }
           python -m PyInstaller --noconfirm --onefile --windowed --name SoulLink `
             --icon "$R\starter\SoulLink.ico" --paths $P --distpath "$R\bauen\ausgabe" --workpath "$R\build" --specpath "$R\build" `
-            @add "$R\starter\start_app.py"
+            @add --collect-submodules encodings --hidden-import stringprep --hidden-import unicodedata "$R\starter\start_app.py"
           if (!(Test-Path bauen\ausgabe\SoulLink.exe)) { throw "SoulLink.exe wurde nicht gebaut" }
 
       - name: Installer bauen
