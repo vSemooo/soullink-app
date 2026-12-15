@@ -361,7 +361,7 @@ class Handler(BaseHTTPRequestHandler):
                 log(f"Randomizer-Einstellungen für {sl.GAMEDATAS[game]['title']}: {os.path.basename(p)}")
                 return self._json({"ok": True})
             if self.path == "/api/rnd_gen":
-                err = randomizer.generate(game, body.get("n") or 1)
+                err = randomizer.generate(game, body.get("n") or 1, body.get("prefix"))
                 return self._json({"error": err} if err else {"ok": True})
             if self.path == "/api/rnd_stop":
                 randomizer.stop(game)

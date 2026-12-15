@@ -177,28 +177,50 @@ def status(game):
     orig = (em.load().get("original") or {}).get(game, "")
     return {"java": find_java(), "jar": find_jar(), "rnqs": rnqs_info(game),
             "original": orig if orig and os.path.isfile(orig) else "", "out": out_dir(game),
-            "gen": GEN.get(game) or {}, "folders": bool(rombib.folders())}
+            "gen": GEN.get(game) or {}, "folders": bool(rombib.folders()), "prefix": prefix_for(game),
+            "next_index": int((_cfg().get("index") or {}).get(prefix_for(game).lower(), 0)) + 1,
+            "index": {k: v for k, v in (_cfg().get("index") or {}).items()}}
 
 
-def _next_names(game, ext, n):
+def prefix_for(game):
+    p = (_cfg().get("prefix") or {}).get(game)
+    return p or (sl.GAMEDATAS[game]["title"] if game in sl.GAMEDATAS else game).replace(" ", "_")
+
+
+def clean_prefix(p):
+    import re
+    p = re.sub(r'[<>:"/\\|?*]+', "", str(p or "")).strip().strip(".")
+    return p[:40]
+
+
+def _next_names(game, ext, n, prefix=None):
+    """Neue, nie benutzte Dateinamen. Ein Name gilt als benutzt, wenn es im Zielordner irgendeine Datei mit
+    diesem Namen gibt (auch Spielstände wie .sav/.dsv) oder die Nummer für diesen Namen schon einmal vergeben
+    war – sonst lädt der Emulator womöglich den Spielstand einer alten ROM."""
     d = out_dir(game)
-    title = (sl.GAMEDATAS[game]["title"] if game in sl.GAMEDATAS else game).replace(" ", "_")
-    used = set(os.listdir(d)) if os.path.isdir(d) else set()
-    out, i = [], 1
+    prefix = prefix or prefix_for(game)
+    stems = {os.path.splitext(f)[0].lower() for f in os.listdir(d)} if os.path.isdir(d) else set()
+    last = int((_cfg().get("index") or {}).get(prefix.lower(), 0))
+    out, i = [], last + 1
     while len(out) < n:
-        name = f"{title}_SL_{i:04d}{ext}"
-        if name not in used:
-            out.append(os.path.join(d, name))
+        name = f"{prefix}_{i:04d}"
+        if name.lower() not in stems:
+            out.append(os.path.join(d, name + ext))
         i += 1
+    with em._LOCK:
+        c = em.load()
+        c.setdefault("randomizer", {}).setdefault("index", {})[prefix.lower()] = \
+            int(os.path.splitext(os.path.basename(out[-1]))[0].rsplit("_", 1)[1])
+        em.save(c)
     return out
 
 
-def _work(game, n):
+def _work(game, n, prefix=None):
     st = GEN[game]
     try:
         s = status(game)
         java, jar, src = s["java"], s["jar"], s["original"]
-        targets = _next_names(game, os.path.splitext(src)[1].lower(), n)
+        targets = _next_names(game, os.path.splitext(src)[1].lower(), n, prefix)
         os.makedirs(os.path.dirname(targets[0]), exist_ok=True)
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         for i, out in enumerate(targets):
@@ -232,7 +254,7 @@ def _work(game, n):
         rombib.scan(force=True)
 
 
-def generate(game, n):
+def generate(game, n, prefix=None):
     if game not in sl.GAMEDATAS:
         return "Unbekanntes Spiel."
     if (GEN.get(game) or {}).get("busy"):
@@ -250,8 +272,16 @@ def generate(game, n):
         n = max(1, min(20, int(n)))
     except (TypeError, ValueError):
         n = 1
+    if prefix is not None:
+        prefix = clean_prefix(prefix)
+        if not prefix:
+            return "Bitte einen Dateinamen angeben."
+        with em._LOCK:
+            c = em.load()
+            c.setdefault("randomizer", {}).setdefault("prefix", {})[game] = prefix
+            em.save(c)
     GEN[game] = {"busy": True, "done": 0, "total": n, "msg": "Startet …", "error": "", "outputs": [], "t": time.time()}
-    threading.Thread(target=_work, args=(game, n), daemon=True).start()
+    threading.Thread(target=_work, args=(game, n, prefix), daemon=True).start()
     return ""
 
 
@@ -259,22 +289,30 @@ def stop(game):
     _STOP[game] = True
 
 
+def launcher_bat(jar):
+    """Die ZX-Startdatei neben der .jar (launcher_WINDOWS.bat o. ä.)."""
+    d = os.path.dirname(jar)
+    bats = [f for f in os.listdir(d) if f.lower().endswith(".bat")] if os.path.isdir(d) else []
+    bats.sort(key=lambda f: (0 if "windows" in f.lower() else 1 if "launcher" in f.lower() else 2, f))
+    return os.path.join(d, bats[0]) if bats else ""
+
+
 def open_gui():
-    """Das normale ZX-Fenster öffnen (Einstellungen ändern und als .rnqs speichern)."""
-    java, jar = find_java(), find_jar()
-    if not java:
-        return "Java wurde nicht gefunden."
+    """Das normale ZX-Fenster öffnen – über die launcher-.bat von ZX (Einstellungen ändern, als .rnqs speichern)."""
+    jar = find_jar()
     if not jar:
         return "Randomizer ZX nicht gefunden – bitte unter „⚙ Emulatoren“ die PokeRandoZX.jar wählen."
-    jw = os.path.join(os.path.dirname(java), "javaw.exe")
-    exe = jw if os.path.isfile(jw) else java
-    flags = 0
-    if os.name == "nt":
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    bat = launcher_bat(jar)
     try:
-        subprocess.Popen([exe, "-Xmx4096M", "-jar", jar], cwd=os.path.dirname(jar), creationflags=flags,
-                         close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if bat and os.name == "nt":
+            os.startfile(bat)                           # wie Doppelklick auf die launcher.bat
+        else:
+            java = find_java()
+            if not java:
+                return "Java wurde nicht gefunden."
+            subprocess.Popen([java, "-Xmx4096M", "-jar", jar], cwd=os.path.dirname(jar), close_fds=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as ex:
         return f"Randomizer ließ sich nicht starten: {ex}"
-    em._log("Randomizer ZX geöffnet.")
+    em._log(f"Randomizer ZX geöffnet ({os.path.basename(bat) if bat else 'jar'}).")
     return ""

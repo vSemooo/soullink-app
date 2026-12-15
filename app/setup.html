@@ -246,7 +246,7 @@ function checkForm(){if(!con){showErr('Bitte die Konsole wählen.');return false
   if(!mode){showErr('Bitte Host, Beitreten oder Solo wählen.');return false}if(!$('name').value.trim()){showErr('Bitte deinen Namen eingeben.');return false}
   if(mode==='join'&&!$('host').value.trim()){showErr('Bitte die IP des Hosts eingeben.');return false}return true}
 let RM={n:3,busy:false,started:false};
-async function openRand(){RM={n:RM.n||3,busy:false,started:false};$('rmodal').hidden=false;
+async function openRand(){RM={n:RM.n||3,p:RM.p,busy:false,started:false};$('rmodal').hidden=false;
   $('rmsub').textContent=document.querySelector(`[data-game="${game}"] b`)?.textContent+' · '+$('romfor').textContent.replace('ROM für ','');await rmLoad()}
 async function rmLoad(){let r;try{r=await (await fetch('/api/rnd?game='+game,{cache:'no-store'})).json()}catch(e){return}RM.r=r;rmRender()}
 function rmRender(){const r=RM.r||{},q=r.rnqs||{},G=r.gen||{},join=mode==='join';let h='';
@@ -260,22 +260,27 @@ function rmRender(){const r=RM.r||{},q=r.rnqs||{},G=r.gen||{},join=mode==='join'
     h+=`<div class="lab">Quelle</div><div class="val"><span class="mono">${r.original?esc(base(r.original))+' · Original':'<span style="color:var(--warn)">keine Original-ROM markiert</span>'}</span></div>
      <div class="lab">Einstellungen</div><div class="val"><span class="mono">${q.name?esc(q.name)+(q.from==='Host'?' (vom Host)':''):'<span style="color:var(--warn)">noch keine</span>'}</span>${join?'':'<button class="btn mini" id="rmrnqs" type="button" style="margin-left:auto">.rnqs laden</button>'}<button class="btn mini" id="rmopen" type="button"${join?' style="margin-left:auto"':''}>Randomizer öffnen</button></div>
      <div class="lab">Anzahl</div><div class="val"><input type="number" id="rmn" min="1" max="20" value="${RM.n}"><span class="muted" id="rmnt"></span></div>
+     <div class="lab">Dateiname</div><div class="val"><input type="text" id="rmp" maxlength="40" value="${esc(RM.p??r.prefix??'')}" style="width:160px;background:#0f1320;border:1px solid var(--line);border-radius:7px;padding:5px 7px;color:var(--ink)"><span class="muted" id="rmpv"></span></div>
+     <div class="muted" style="margin-top:4px">Jeder Name wird nur einmal vergeben – so lädt der Emulator nie den Spielstand einer alten ROM.</div>
      <div class="muted" style="margin-top:10px">„Randomizer öffnen“ startet das normale ZX-Fenster: dort einstellen, als .rnqs speichern und hier laden.</div>
      ${why?`<div class="err">${esc(why)}</div>`:''}${G.error?`<div class="err">${esc(G.error)}</div>`:''}
      <div class="acts"><button class="btn" id="rmcancel" type="button">Abbrechen</button><button class="btn pri" id="rmgo" type="button" style="padding:9px 16px;font-size:13px"${why?' disabled':''}>🎲 Randomisieren und starten</button></div>`}
   $('rmbody').innerHTML=h;rmCount()}
-function rmCount(){const el=$('rmnt');if(!el)return;const n=Math.max(1,+$('rmn').value||1);RM.n=n;el.textContent=n>1?`1 für diesen Run, ${n-1} auf Vorrat`:'nur für diesen Run'}
+function rmCount(){const el=$('rmnt');if(!el)return;const n=Math.max(1,+$('rmn').value||1);RM.n=n;el.textContent=n>1?`1 für diesen Run, ${n-1} auf Vorrat`:'nur für diesen Run';
+  const pf=$('rmp').value.replace(/[<>:"\/\\|?*]+/g,'').trim();RM.p=$('rmp').value;const r=RM.r||{};const idx=(r.index||{})[pf.toLowerCase()]||0;
+  const ext=(String(r.original||'').match(/\.[^.\\/]+$/)||[''])[0].toLowerCase();
+  $('rmpv').textContent=pf?`→ ${pf}_${String(idx+1).padStart(4,'0')}${ext}`+(n>1?` … ${pf}_${String(idx+n).padStart(4,'0')}${ext}`:''):'bitte angeben'}
 async function rmPoll(){if(!RM.busy)return;await rmLoad();const G=(RM.r||{}).gen||{};
   if(G.error&&!(G.outputs||[]).length){RM.busy=false;rmRender();return}
   if((G.outputs||[]).length&&!RM.started){RM.started=true;await doStart(G.outputs[0]);return}
   if(G.busy||!RM.started)setTimeout(rmPoll,1000)}
-document.addEventListener('input',e=>{if(e.target.id==='rmn')rmCount()});
+document.addEventListener('input',e=>{if(e.target.id==='rmn'||e.target.id==='rmp')rmCount()});
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!b.closest('#rmodal'))return;
   if(b.id==='rmclose'||b.id==='rmcancel'){if(!RM.busy)$('rmodal').hidden=true}
   else if(b.id==='rmopen'){const r=await (await fetch('/api/rnd_open',{method:'POST',body:'{}'})).json();if(r.error)alertIn(r.error)}
   else if(b.id==='rmrnqs'){const r=await (await fetch('/api/rnd_rnqs',{method:'POST',body:JSON.stringify({game})})).json();if(r.error)alertIn(r.error);rmLoad()}
   else if(b.id==='rmstop'){await fetch('/api/rnd_stop',{method:'POST',body:JSON.stringify({game})});RM.busy=false;rmLoad()}
-  else if(b.id==='rmgo'){const r=await (await fetch('/api/rnd_gen',{method:'POST',body:JSON.stringify({game,n:RM.n})})).json();
+  else if(b.id==='rmgo'){const r=await (await fetch('/api/rnd_gen',{method:'POST',body:JSON.stringify({game,n:RM.n,prefix:$('rmp').value})})).json();
     if(r.error)return alertIn(r.error);RM.busy=true;RM.started=false;rmRender();setTimeout(rmPoll,800)}});
 function alertIn(t){const d=document.createElement('div');d.className='err';d.textContent=t;$('rmbody').appendChild(d)}
 async function doStart(rom){const b=$('start');b.disabled=true;
