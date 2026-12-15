@@ -271,7 +271,7 @@ async function loadRnd(g){let r;try{r=await (await fetch('/api/rnd?game='+g,{cac
    (G.busy?`<div class="bar"><i style="width:${Math.round(100*(G.done||0)/(G.total||1))}%"></i></div>`:'')+
    (G.error?`<div class="e" style="margin-top:6px">${esc(G.error)}</div>`:!G.busy&&G.msg?`<div class="muted" style="margin-top:6px">${esc(G.msg)}</div>`:'')+
    (why&&!G.busy?`<div class="w" style="margin-top:6px">${esc(why)}</div>`:'')+
-   `<div class="muted" style="margin-top:6px">Ziel: ${esc(r.out)} · mit Log (Seed, Begegnungen …) neben jeder ROM</div>`;
+   `<div class="muted" style="margin-top:6px">Ziel: ${esc(r.out)}</div>`;
   if(G.busy)setTimeout(async()=>{await loadRnd(g);if(!(RND[g].gen||{}).busy)loadLib()},1500)}
 let S=null,runAsk=false;
 function renderRun(){if(!S)return;const r=S.run;romKey=(S.rom_file||{}).key||'';renderLaunch();

@@ -4,8 +4,8 @@
   daten/randomizer/<spiel>.rnqs ab. Beim Mitspieler (Beitreten) kommen die Einstellungen automatisch vom Host –
   gleiche Einstellungen, aber jeder Durchlauf hat seinen eigenen Zufalls-Seed.
 - Erzeugt wird aus der Original-ROM der Bibliothek in <erster ROM-Ordner>\\Randomizer\\<Spiel>\\.
-  Jede ROM bekommt ihr Log (Seed, was wo ist) daneben. Danach tauchen sie in der Bibliothek als „Frei“ auf.
-- Aufruf: java -Xmx4096M -jar PokeRandoZX.jar cli -i <Original> -o <Ziel> -s <.rnqs> -l
+  Danach tauchen sie in der Bibliothek als „Frei“ auf.
+- Aufruf: java -Xmx4096M -jar PokeRandoZX.jar cli -i <Original> -o <Ziel> -s <.rnqs>
 """
 import base64
 import glob
@@ -208,7 +208,7 @@ def _work(game, n):
             st.update(done=i, msg=f"Erzeuge {i + 1} von {n} … {os.path.basename(out)}")
             t0 = time.time()
             r = subprocess.run([java, "-Xmx4096M", "-jar", jar, "cli", "-i", src, "-o", out, "-s",
-                                rnqs_path(game), "-l"], cwd=os.path.dirname(jar), capture_output=True,
+                                rnqs_path(game)], cwd=os.path.dirname(jar), capture_output=True,
                                timeout=1800, creationflags=flags)
             if not os.path.isfile(out):
                 msg = (r.stderr or r.stdout or b"").decode("utf-8", "replace").strip().splitlines()
