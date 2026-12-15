@@ -215,6 +215,9 @@ def _work(game, n):
                 raise RuntimeError("Randomizer meldet: " + (" ".join(msg[-3:])[:400] or f"Rückgabewert {r.returncode}"))
             em._log(f"Randomisiert: {os.path.basename(out)} ({time.time() - t0:.0f} s)")
             st["done"] = i + 1
+            st.setdefault("outputs", []).append(out)
+            import rombib
+            rombib.scan(force=True)
         else:
             st["msg"] = f"Fertig – {n} neue ROM{'s' if n > 1 else ''} im Vorrat."
         st.update(busy=False, error="")
@@ -247,10 +250,31 @@ def generate(game, n):
         n = max(1, min(20, int(n)))
     except (TypeError, ValueError):
         n = 1
-    GEN[game] = {"busy": True, "done": 0, "total": n, "msg": "Startet …", "error": ""}
+    GEN[game] = {"busy": True, "done": 0, "total": n, "msg": "Startet …", "error": "", "outputs": [], "t": time.time()}
     threading.Thread(target=_work, args=(game, n), daemon=True).start()
     return ""
 
 
 def stop(game):
     _STOP[game] = True
+
+
+def open_gui():
+    """Das normale ZX-Fenster öffnen (Einstellungen ändern und als .rnqs speichern)."""
+    java, jar = find_java(), find_jar()
+    if not java:
+        return "Java wurde nicht gefunden."
+    if not jar:
+        return "Randomizer ZX nicht gefunden – bitte unter „⚙ Emulatoren“ die PokeRandoZX.jar wählen."
+    jw = os.path.join(os.path.dirname(java), "javaw.exe")
+    exe = jw if os.path.isfile(jw) else java
+    flags = 0
+    if os.name == "nt":
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        subprocess.Popen([exe, "-Xmx4096M", "-jar", jar], cwd=os.path.dirname(jar), creationflags=flags,
+                         close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as ex:
+        return f"Randomizer ließ sich nicht starten: {ex}"
+    em._log("Randomizer ZX geöffnet.")
+    return ""

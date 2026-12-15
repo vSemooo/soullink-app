@@ -338,6 +338,9 @@ class Handler(BaseHTTPRequestHandler):
             import emulatoren
             import randomizer
             game = body.get("game")
+            if self.path == "/api/rnd_open":
+                err = randomizer.open_gui()
+                return self._json({"error": err} if err else {"ok": True})
             if self.path == "/api/rnd_jar":
                 p = emulatoren.pick_file("datei", types=("Randomizer ZX (*.jar)", "*.jar"))
                 if p:
