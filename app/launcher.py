@@ -36,7 +36,9 @@ def start_session(cfg):
     if STATE["session"]:
         return "Tracker läuft bereits."
     try:
-        STATE["session"] = sl.Session(cfg, log=log).start()
+        sess = sl.Session(cfg, log=log)
+        sess.on_new_run = _joiner_new_run
+        STATE["session"] = sess.start()
         STATE["error"] = ""
         log("Tracker gestartet.")
         return ""
@@ -147,7 +149,14 @@ def _rom_key(game, mode, run_summary):
     """Schlüssel, unter dem die ROM des Runs gemerkt wird. Noch nicht angelegter Run: nächste freie Nummer."""
     import emulatoren
     nr = (run_summary or {}).get("nr")
-    if not nr and mode != "join":
+    if mode == "join":
+        s = STATE["session"]
+        nr = getattr(s, "host_run_nr", None) or 0      # Runs zählt der Host – seine Nummer gilt
+        if nr and not emulatoren.get_rom(emulatoren.rom_key(game, mode, nr)) and \
+                emulatoren.get_rom(emulatoren.rom_key(game, mode, 0)):
+            emulatoren.set_rom(emulatoren.rom_key(game, mode, nr), emulatoren.get_rom(emulatoren.rom_key(game, mode, 0)))
+            emulatoren.set_rom(emulatoren.rom_key(game, mode, 0), "")
+    elif not nr:
         try:
             nr = 1 + max([x.get("nr") or 0 for x in runs.list_archived(sl.DATA_DIR, game)] or [0])
         except Exception:
@@ -155,8 +164,59 @@ def _rom_key(game, mode, run_summary):
     return emulatoren.rom_key(game, mode, nr)
 
 
+def switch_rom(rom="", auto_randomize=False):
+    """Nach „Neuer Run“: ROM für den neuen Run bestimmen (gemerkt → nächste freie → randomisieren) und im
+    laufenden Emulator laden. Ohne freie ROM: {"randomize": True} – oder beim Mitspieler gleich eine erzeugen."""
+    import emulatoren
+    import rombib
+    s = STATE["session"]
+    if not s:
+        return {"error": "Der Tracker läuft nicht."}
+    cfg = sl.load_settings()
+    if not cfg.get("launch_emu", True):
+        return {"ok": True, "info": "Emulator-Start ist ausgeschaltet."}
+    game, mode = s.cfg.get("game"), s.mode
+    _numbers()
+    r = runs.summary(s.store.run.s) if s.store else None
+    key = _rom_key(game, mode, r)
+    if not rom:
+        ch = rombib.choices(game, key)
+        rom = ch["current"] or ch["next_free"]
+    if not rom and auto_randomize:
+        import randomizer
+        err = randomizer.generate(game, 1)
+        if err:
+            return {"error": err}
+        t0 = time.time()
+        while time.time() - t0 < 600:
+            g = randomizer.GEN.get(game) or {}
+            if g.get("outputs"):
+                rom = g["outputs"][0]
+                break
+            if not g.get("busy"):
+                return {"error": g.get("error") or "Randomisieren ging nicht."}
+            time.sleep(1)
+    if not rom:
+        return {"randomize": True, "game": game}
+    emulatoren.set_rom(key, rom)
+    ok, info = emulatoren.swap_rom(game, rom)
+    if not ok:
+        log(f"Emulator: {info}")
+        return {"error": info}
+    log(f"Neuer Run: {os.path.basename(rom)} geladen.")
+    return {"ok": True, "rom": rom, "info": info}
+
+
+def _joiner_new_run(game):
+    """Mitspieler: der Host hat einen neuen Run gestartet -> eigene neue ROM laden (ohne Vorrat: eine erzeugen)."""
+    time.sleep(2)
+    res = switch_rom(auto_randomize=True)
+    if res.get("error"):
+        log(f"Neue ROM für den neuen Run: {res['error']}")
+
+
 def public_settings(cfg):
-    return {k: cfg.get(k, "") for k in ("mode", "name", "code", "host", "port", "rom_name", "autostart", "values", "game", "launch_emu")}
+    return {k: cfg.get(k, "") for k in ("mode", "name", "code", "host", "port", "rom_name", "autostart", "values", "game", "launch_emu", "bonbons")}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -168,6 +228,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")      # die Tracker-Oberfläche (anderer Port) fragt hier
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         try:
@@ -312,6 +373,9 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(min(n, 100000)) or b"{}")
         except Exception:
             return self._json({"error": "ungültige Anfrage"}, 400)
+        if self.path == "/api/run_switch":
+            r = switch_rom(str(body.get("rom") or ""))
+            return self._json(r)
         if self.path.startswith("/api/lib_"):
             import rombib
             if self.path == "/api/lib_folder_add":
@@ -418,6 +482,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "Bitte das Spiel auswählen."})
             if "launch" in body:
                 cfg["launch_emu"] = bool(body["launch"])
+            if "bonbons" in body:
+                cfg["bonbons"] = bool(body["bonbons"])
             for k in ("mode", "name", "code", "host", "autostart"):
                 if k in body:
                     cfg[k] = body[k]

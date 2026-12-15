@@ -157,7 +157,8 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
 
   <div id="err" class="err" hidden></div>
   <div class="go">
-   <label class="check"><input type="checkbox" id="auto"> Beim nächsten Mal direkt starten</label>
+   <span style="display:grid;gap:6px"><label class="check"><input type="checkbox" id="bonbons"> 999 Sonderbonbons zu Beginn jedes Runs <span class="muted">(Platin, HeartGold, SoulSilver)</span></label>
+   <label class="check"><input type="checkbox" id="auto"> Beim nächsten Mal direkt starten</label></span>
    <button class="btn pri" id="start" type="button">Run starten</button>
   </div>
   </div></div>
@@ -246,8 +247,8 @@ function checkForm(){if(!con){showErr('Bitte die Konsole wählen.');return false
   if(!mode){showErr('Bitte Host, Beitreten oder Solo wählen.');return false}if(!$('name').value.trim()){showErr('Bitte deinen Namen eingeben.');return false}
   if(mode==='join'&&!$('host').value.trim()){showErr('Bitte die IP des Hosts eingeben.');return false}return true}
 let RM={n:3,busy:false,started:false};
-async function openRand(){RM={n:RM.n||3,p:RM.p,busy:false,started:false};$('rmodal').hidden=false;
-  $('rmsub').textContent=document.querySelector(`[data-game="${game}"] b`)?.textContent+' · '+$('romfor').textContent.replace('ROM für ','');await rmLoad()}
+async function openRand(){RM={n:RM.n||3,p:RM.p,busy:false,started:false,switch:RM.switch};$('rmodal').hidden=false;
+  $('rmsub').textContent=(document.querySelector(`[data-game="${game}"] b`)?.textContent||'')+(RM.switch?' · neuer Run':' · '+$('romfor').textContent.replace('ROM für ',''));await rmLoad()}
 async function rmLoad(){let r;try{r=await (await fetch('/api/rnd?game='+game,{cache:'no-store'})).json()}catch(e){return}RM.r=r;rmRender()}
 function rmRender(){const r=RM.r||{},q=r.rnqs||{},G=r.gen||{},join=mode==='join';let h='';
   if(RM.busy||G.busy&&RM.started){const outs=G.outputs||[];
@@ -272,11 +273,14 @@ function rmCount(){const el=$('rmnt');if(!el)return;const n=Math.max(1,+$('rmn')
   $('rmpv').textContent=pf?`→ ${pf}_${String(idx+1).padStart(4,'0')}${ext}`+(n>1?` … ${pf}_${String(idx+n).padStart(4,'0')}${ext}`:''):'bitte angeben'}
 async function rmPoll(){if(!RM.busy)return;await rmLoad();const G=(RM.r||{}).gen||{};
   if(G.error&&!(G.outputs||[]).length){RM.busy=false;rmRender();return}
-  if((G.outputs||[]).length&&!RM.started){RM.started=true;await doStart(G.outputs[0]);return}
+  if((G.outputs||[]).length&&!RM.started){RM.started=true;
+    if(RM.switch){const j=await (await fetch('/api/run_switch',{method:'POST',body:JSON.stringify({rom:G.outputs[0]})})).json();
+      if(j.error){alertIn(j.error);RM.busy=false;return}$('rmodal').hidden=true;openUi(S);return}
+    await doStart(G.outputs[0]);return}
   if(G.busy||!RM.started)setTimeout(rmPoll,1000)}
 document.addEventListener('input',e=>{if(e.target.id==='rmn'||e.target.id==='rmp')rmCount()});
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!b.closest('#rmodal'))return;
-  if(b.id==='rmclose'||b.id==='rmcancel'){if(!RM.busy)$('rmodal').hidden=true}
+  if(b.id==='rmclose'||b.id==='rmcancel'){if(!RM.busy){$('rmodal').hidden=true;if(RM.switch&&S&&S.running)openUi(S)}}
   else if(b.id==='rmopen'){const r=await (await fetch('/api/rnd_open',{method:'POST',body:'{}'})).json();if(r.error)alertIn(r.error)}
   else if(b.id==='rmrnqs'){const r=await (await fetch('/api/rnd_rnqs',{method:'POST',body:JSON.stringify({game})})).json();if(r.error)alertIn(r.error);rmLoad()}
   else if(b.id==='rmstop'){await fetch('/api/rnd_stop',{method:'POST',body:JSON.stringify({game})});RM.busy=false;rmLoad()}
@@ -284,7 +288,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     if(r.error)return alertIn(r.error);RM.busy=true;RM.started=false;rmRender();setTimeout(rmPoll,800)}});
 function alertIn(t){const d=document.createElement('div');d.className='err';d.textContent=t;$('rmbody').appendChild(d)}
 async function doStart(rom){const b=$('start');b.disabled=true;
-  const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom})})).json();
+  const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,bonbons:$('bonbons').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom})})).json();
   b.disabled=false;if(r.error){$('rmodal').hidden=true;showErr(r.error)}else if(r.info)$('runinfo').textContent=r.info;poll()}
 async function loadChoices(force){const k=game+'|'+mode+'|'+romKey;if(!game||!$('launch').checked)return;
   const changed=rcFor!==k;if(changed){rcFor=k;rcSel='';rcOther=''}
@@ -335,7 +339,7 @@ async function poll(){
   let s;try{s=await (await fetch('/api/state?'+new URLSearchParams(Object.assign(mode?{mode}:{},game?{game}:{})),{cache:'no-store'})).json()}catch(e){$('runtitle').textContent='Tracker beendet';return}
   S=s;
   try{EM=await (await fetch('/api/emus',{cache:'no-store'})).json()}catch(e){}
-  if(!built){built=true;const c=s.settings||{};$('name').value=c.name||'';$('code').value=c.code||'';$('host').value=c.host||'';$('auto').checked=!!c.autostart;$('launch').checked=c.launch_emu!==false;
+  if(!built){built=true;const c=s.settings||{};$('name').value=c.name||'';$('code').value=c.code||'';$('host').value=c.host||'';$('auto').checked=!!c.autostart;$('launch').checked=c.launch_emu!==false;$('bonbons').checked=!!c.bonbons;
     if(c.mode)setMode(c.mode);
     const det=EM['3ds']&&EM['3ds'].running?'3ds':EM.ds&&EM.ds.running?'ds':EM.gba&&EM.gba.running?'gba':null;
     con=CON_OF[c.game]||det||'ds';game=c.game&&CON_OF[c.game]===con?c.game:(EM[con]||{}).game||null}
@@ -343,7 +347,8 @@ async function poll(){
   $('ips').innerHTML=(s.ips.length?s.ips:['(keine – Hamachi/Radmin an?)']).map(ip=>`<code>${esc(ip)}</code>`).join('');
   $('form').hidden=s.running;$('running').hidden=!s.running;
   if(s.running){$('runtitle').textContent={host:'Tracker läuft (Host)',solo:'Tracker läuft (Solo)',join:'Tracker läuft (Beitreten)'}[s.mode]||'Tracker läuft';$('runinfo').textContent=s.link+' · '+s.game;
-    if(!opened){opened=true;openUi(s)}}
+    if(!opened){opened=true;openUi(s)}
+    if(RANDOMIZE&&!RM.switch&&$('rmodal').hidden){game=s.settings.game||game;mode=s.mode;RM.switch=true;openRand()}}
   else if(s.error)showErr(s.error);
   $('log').textContent=s.logs.join('\n');renderRun()}
 let opened=false;
@@ -376,7 +381,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
     if(!mode)return showErr('Bitte Host, Beitreten oder Solo wählen.');if(!$('name').value.trim())return showErr('Bitte deinen Namen eingeben.');
     if(mode==='join'&&!$('host').value.trim())return showErr('Bitte die IP des Hosts eingeben.');
     b.disabled=true;
-    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom:$('launch').checked?chosenRom():''})})).json();
+    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,bonbons:$('bonbons').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom:$('launch').checked?chosenRom():''})})).json();
     b.disabled=false;if(r.error)showErr(r.error);else if(r.info)$('runinfo').textContent=r.info;poll()}});
 document.addEventListener('click',e=>{const a=e.target.closest('[data-openemu]');if(!a)return;e.preventDefault();$('emupanel').hidden=false;loadEmus();window.scrollTo({top:0,behavior:'smooth'})});
 $('launch').addEventListener('change',()=>{renderLaunch();loadChoices(true)});
@@ -388,6 +393,7 @@ async function checkUpd(){try{const j=await (await fetch('/api/update',{cache:'n
 document.addEventListener('click',async e=>{if(e.target.id!=='updgo')return;e.target.disabled=true;e.target.textContent='Startet neu …';
   try{await fetch('/api/restart',{method:'POST'})}catch(err){}setTimeout(()=>location.reload(),6000)});
 setTimeout(checkUpd,1500);setInterval(checkUpd,120000);
+const RANDOMIZE=new URLSearchParams(location.search).get('randomize');if(RANDOMIZE){opened=true;history.replaceState(null,'','/')}
 (async()=>{if(new URLSearchParams(location.search).get('stop')){opened=true;
   try{await fetch('/api/stop',{method:'POST',body:'{}'})}catch(e){}
   history.replaceState(null,'','/');opened=false}

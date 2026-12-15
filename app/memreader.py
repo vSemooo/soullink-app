@@ -51,6 +51,8 @@ if sys.platform == "win32":
     k32.VirtualQueryEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.POINTER(MEMORY_BASIC_INFORMATION), ctypes.c_size_t]
     k32.VirtualQueryEx.restype = ctypes.c_size_t
     k32.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+    k32.WriteProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+    PROCESS_VM_WRITE, PROCESS_VM_OPERATION = 0x0020, 0x0008
 
     def list_processes():
         snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
@@ -66,6 +68,7 @@ if sys.platform == "win32":
 
     class Proc:
         def __init__(self, pid):
+            self.pid = pid
             self.h = k32.OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, False, pid)
             if not self.h:
                 raise EmulatorNotFound("Kein Zugriff auf den Emulator-Prozess (Programm evtl. als Administrator starten).")
@@ -79,6 +82,17 @@ if sys.platform == "win32":
                 addr = (mbi.BaseAddress or 0) + size
                 if addr >= 0x7FFFFFFFFFFF:
                     break
+
+        def write(self, addr, data):
+            """Nur für gezielte Änderungen (z. B. Sonderbonbons). Eigener Zugriff mit Schreibrecht."""
+            if not getattr(self, "hw", None):
+                self.hw = k32.OpenProcess(PROCESS_VM_WRITE | PROCESS_VM_OPERATION, False, self.pid)
+                if not self.hw:
+                    raise IOError("Kein Schreibzugriff auf den Emulator.")
+            done = ctypes.c_size_t()
+            if not k32.WriteProcessMemory(self.hw, ctypes.c_void_p(addr), data, len(data), ctypes.byref(done)) \
+                    or done.value != len(data):
+                raise IOError("Schreiben in den Emulator fehlgeschlagen.")
 
         def read(self, addr, size):
             buf = ctypes.create_string_buffer(size)
@@ -113,6 +127,11 @@ else:
                 lo, hi = (int(x, 16) for x in parts[0].split("-"))
                 if parts[1].startswith("r"):
                     yield lo, hi - lo
+
+        def write(self, addr, data):
+            with open(f"/proc/{self.pid}/mem", "r+b", buffering=0) as f:
+                f.seek(addr)
+                f.write(data)
 
         def read(self, addr, size):
             try:
@@ -205,6 +224,10 @@ class NDSMemory:
             return want is not None and self.read(0x023FFE00, 16) == want
         except Exception:
             return False
+
+    def write(self, addr, data):
+        off = (addr - 0x02000000) & (RAM_SIZE - 1)
+        self.proc.write(self.base + off, bytes(data))
 
     def read(self, addr, size):
         off = (addr - 0x02000000) & (RAM_SIZE - 1)

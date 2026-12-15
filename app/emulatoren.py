@@ -357,7 +357,7 @@ def _running(con):
         return False
 
 
-def launch(game, rom=""):
+def launch(game, rom="", force=False):
     """Emulator für das Spiel öffnen. Gibt (ok, Meldung) zurück."""
     con = CON_OF.get(game)
     if not con:
@@ -368,7 +368,7 @@ def launch(game, rom=""):
         return False, f"{e['name']} ist nicht eingerichtet – unter „Emulatoren“ Pfad wählen oder herunterladen."
     if rom and not os.path.isfile(rom):
         return False, f"ROM nicht gefunden: {rom}"
-    if _running(con):
+    if not force and _running(con):
         return True, f"{e['name']} läuft schon – wird nicht nochmal geöffnet."
     args = [exe]
     if con == "gba":
@@ -438,3 +438,134 @@ def pick_file(kind, con=None, types=None, start=None):
     t.start()
     t.join()
     return os.path.normpath(result["p"]) if result["p"] else ""
+
+
+# ---------------------------------------------------------------- Neue ROM im laufenden Emulator-Fenster laden
+# Damit z. B. ein Discord-Stream des Fensters weiterläuft: wie von Hand „Datei → ROM öffnen“ (Strg+O), Pfad in den
+# Windows-Öffnen-Dialog eintragen, bestätigen. Klappt das nicht, wird der Emulator geschlossen und neu gestartet.
+
+def _emu_pids(con):
+    import memreader
+    names = {e.lower() for e in EMUS[con]["exe"]}
+    return [pid for pid, n in memreader.list_processes() if str(n).lower() in names]
+
+
+def _win_swap(pid, rom, log):
+    import ctypes
+    from ctypes import wintypes
+    u32 = ctypes.WinDLL("user32", use_last_error=True)
+    WNDENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    u32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPVOID]
+    u32.SendMessageW.restype = ctypes.c_ssize_t
+
+    def windows_of(pid):
+        out = []
+
+        def cb(h, _):
+            p = wintypes.DWORD()
+            u32.GetWindowThreadProcessId(h, ctypes.byref(p))
+            if p.value == pid and u32.IsWindowVisible(h):
+                cls = ctypes.create_unicode_buffer(256)
+                u32.GetClassNameW(h, cls, 256)
+                r = wintypes.RECT()
+                u32.GetWindowRect(h, ctypes.byref(r))
+                out.append((h, cls.value, (r.right - r.left) * (r.bottom - r.top)))
+            return True
+        u32.EnumWindows(WNDENUM(cb), 0)
+        return out
+
+    mains = [w for w in windows_of(pid) if w[1] != "#32770"]
+    if not mains:
+        return False
+    main = max(mains, key=lambda w: w[2])[0]
+    if u32.IsIconic(main):
+        u32.ShowWindow(main, 9)                          # SW_RESTORE
+    u32.keybd_event(0x12, 0, 0, 0)                       # Alt kurz drücken: erlaubt SetForegroundWindow
+    u32.keybd_event(0x12, 0, 2, 0)
+    u32.SetForegroundWindow(main)
+    time.sleep(0.4)
+    for vk, up in ((0x11, 0), (0x4F, 0), (0x4F, 2), (0x11, 2)):     # Strg+O
+        u32.keybd_event(vk, 0, up, 0)
+        time.sleep(0.03)
+    dlg = None
+    for _ in range(40):
+        time.sleep(0.15)
+        d = [w for w in windows_of(pid) if w[1] == "#32770"]
+        if d:
+            dlg = d[0][0]
+            break
+    if not dlg:
+        log("Öffnen-Dialog ist nicht aufgegangen.")
+        return False
+    time.sleep(0.3)
+    edit = None
+    combo = u32.GetDlgItem(dlg, 0x47C)                   # Dateiname-Feld des Windows-Öffnen-Dialogs
+    if combo:
+        cb = u32.FindWindowExW(combo, None, "ComboBox", None) or combo
+        edit = u32.FindWindowExW(cb, None, "Edit", None)
+    if not edit:
+        edit = u32.FindWindowExW(dlg, None, "Edit", None)
+    if not edit:
+        log("Dateiname-Feld im Dialog nicht gefunden.")
+        u32.SendMessageW(dlg, 0x0010, 0, None)           # WM_CLOSE
+        return False
+    u32.SendMessageW(edit, 0x000C, 0, ctypes.c_wchar_p(rom))    # WM_SETTEXT
+    time.sleep(0.2)
+    ok_btn = u32.GetDlgItem(dlg, 1)
+    if ok_btn:
+        u32.SendMessageW(ok_btn, 0x00F5, 0, None)        # BM_CLICK
+    else:
+        u32.SendMessageW(dlg, 0x0111, 1, None)           # WM_COMMAND IDOK
+    for _ in range(30):
+        time.sleep(0.2)
+        if not u32.IsWindow(dlg) or not u32.IsWindowVisible(dlg):
+            break
+    else:
+        log("Dialog ging nach dem Bestätigen nicht zu.")
+        u32.SendMessageW(dlg, 0x0010, 0, None)
+        return False
+    # Manche Emulatoren fragen „Laufendes Spiel beenden?“ – dann mit Enter bestätigen
+    time.sleep(1.0)
+    fg = u32.GetForegroundWindow()
+    p = wintypes.DWORD()
+    u32.GetWindowThreadProcessId(fg, ctypes.byref(p))
+    if p.value == pid and fg != main:
+        u32.keybd_event(0x0D, 0, 0, 0)
+        u32.keybd_event(0x0D, 0, 2, 0)
+    return True
+
+
+def _kill(pid):
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
+            os.kill(pid, 9)
+    except Exception:
+        pass
+
+
+def swap_rom(game, rom):
+    """Neue ROM laden – im laufenden Fenster, sonst Emulator neu starten. Gibt (ok, Meldung) zurück."""
+    con = CON_OF.get(game)
+    if not con:
+        return False, "Unbekanntes Spiel."
+    if not rom or not os.path.isfile(rom):
+        return False, f"ROM nicht gefunden: {rom}"
+    pids = _emu_pids(con)
+    name = EMUS[con]["name"]
+    if not pids:
+        return launch(game, rom)
+    if os.name == "nt":
+        try:
+            if _win_swap(pids[0], rom, _log):
+                _log(f"{name}: neue ROM im selben Fenster geladen ({os.path.basename(rom)}).")
+                return True, ""
+        except Exception as ex:
+            _log(f"{name}: ROM im Fenster laden ging nicht ({ex}).")
+    _log(f"{name} wird mit der neuen ROM neu gestartet.")
+    for p in pids:
+        _kill(p)
+    time.sleep(1.0)
+    return launch(game, rom, force=True)

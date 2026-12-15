@@ -636,7 +636,10 @@ document.addEventListener('click',ev=>{
   const tr=ev.target.closest('[data-trow]');if(tr){const k=+tr.dataset.trow;teamOpen=teamOpen===k?null:k;render();return}
   const br=ev.target.closest('[data-brow]');if(br){const k=+br.dataset.brow;bankOpen=bankOpen===k?null:k;render();return}
   const t=ev.target.closest('button');if(!t)return;const ds=t.dataset;
-  if(ds.run==='new')runPost('/api/run_new',{});
+  if(ds.run==='new')(async()=>{await runPost('/api/run_new',{});if(runMsg)return;
+    try{runMsg='Neue ROM wird geladen …';render();const j=await (await fetch(BACK+'/api/run_switch',{method:'POST',body:'{}'})).json();
+      if(j.randomize){location.href=BACK+'/?randomize=1';return}
+      runMsg=j.error?('Neue ROM: '+j.error):j.info||'';render()}catch(e){runMsg='';render()}})();
   else if(ds.runfile)runPost('/api/run_restore',{file:ds.runfile});
   else if(ds.badge){const [k,n]=ds.badge.split('|');post({type:'badges',slot:k,n:+n})}
   else if(ds.vio){openVio=openVio===ds.vio?null:ds.vio;render()}

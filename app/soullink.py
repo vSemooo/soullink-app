@@ -268,6 +268,7 @@ class GameWatcher(threading.Thread):
                     reader = HGSSReader(m.read, game)
                 else:
                     reader = PlatinReader(m.read)
+                reader.write = m.write          # für die Sonderbonbons
                 return game, reader, getattr(m, "still_same", None)
         self.status = (f"melonDS läuft, aber Pokémon {GAMEDATAS[self.only_game]['title']} (DE) noch nicht im Spiel "
                        f"gefunden – Spielstand geladen? Richtiges Spiel gewählt?") if self.only_game else \
@@ -366,6 +367,16 @@ class GameWatcher(threading.Thread):
                     except Exception:
                         self.tid = None
                     tracker.tick()
+                    if time.time() - getattr(self, "_bonbon_t", 0) > 5:
+                        self._bonbon_t = time.time()
+                        try:
+                            import bonbons
+                            msg = bonbons.check(reader, self.game, self.tid)
+                            if msg:
+                                self.log(msg)
+                                self.send({"kind": "hinweis", "text": msg})
+                        except Exception as e:
+                            self.log(f"Sonderbonbons: {e}")
                     bstate = tracker.battle is not None and bool(tracker.battle.get("announced"))
                     if time.time() - last_status > 2 or bstate != getattr(self, "_bstate", None):
                         self._bstate = bstate         # Kampfbeginn/-ende sofort melden, nicht erst nach 2 s
@@ -697,7 +708,10 @@ def make_handler(store, code, run_ctx=None):
                 try:
                     import randomizer
                     g = body.get("game") if body.get("game") in GAMEDATAS else store.run.s.get("game")
-                    self._json(randomizer.export_rnqs(g))
+                    out = randomizer.export_rnqs(g)
+                    with store.lock:
+                        out.update(run_created=store.run.s.get("created"), run_nr=store.run.s.get("nr"))
+                    self._json(out)
                 except Exception as e:
                     self._json({"error": f"Einstellungen nicht verfügbar: {e}"})
             elif self.path in ("/api/run_new", "/api/run_restore"):
@@ -818,9 +832,18 @@ class Session:
                         resp = json.loads(urllib.request.urlopen(req, timeout=5).read())
                         if isinstance(resp, dict) and not resp.get("error"):
                             randomizer.import_from_host(resp)
+                            rc = resp.get("run_created")
+                            self.host_run_nr = resp.get("run_nr")
+                            if rc and getattr(self, "_host_run", None) and rc != self._host_run:
+                                self.log("Der Host hat einen neuen Run gestartet.")
+                                cb = getattr(self, "on_new_run", None)
+                                if cb:
+                                    threading.Thread(target=cb, args=(self.cfg.get("game"),), daemon=True).start()
+                            if rc:
+                                self._host_run = rc
                     except Exception:
                         pass
-                    self.stop_ev.wait(30)
+                    self.stop_ev.wait(10)
             threading.Thread(target=rnqs_sync, daemon=True).start()
             send = q.put
             self.link = f"Verbinde mit {host} …"
