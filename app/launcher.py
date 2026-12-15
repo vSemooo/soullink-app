@@ -489,6 +489,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "path": d})
             if game not in sl.GAMEDATAS:
                 return self._json({"error": "Unbekanntes Spiel."})
+            if self.path == "/api/rnd_fromhost":
+                host = str(body.get("host") or "").strip()
+                if not host:
+                    return self._json({"error": "Erst die IP des Hosts eintragen."})
+                try:
+                    import json as _j, urllib.request as _u
+                    data = _j.dumps({"code": str(body.get("code") or ""), "game": game}).encode("utf-8")
+                    req = _u.Request(f"http://{host}:{sl.DEFAULT_PORT}/api/rnqs", data, {"Content-Type": "application/json"})
+                    resp = _j.loads(_u.urlopen(req, timeout=5).read())
+                except Exception:
+                    return self._json({"error": "Host nicht erreichbar – der Host muss seinen Run zuerst starten (und Hamachi/VPN muss verbunden sein)."})
+                if not isinstance(resp, dict) or resp.get("error") or not resp.get("data"):
+                    return self._json({"error": (resp or {}).get("error") or "Der Host hat für dieses Spiel noch keine Randomizer-Einstellungen geladen."})
+                if resp.get("game") != game:
+                    return self._json({"error": "Der Host spielt gerade ein anderes Spiel."})
+                randomizer.import_from_host(resp)
+                return self._json({"ok": True})
             if self.path == "/api/rnd_rnqs":
                 p = emulatoren.pick_file("datei", types=("Randomizer-Einstellungen (*.rnqs)", "*.rnqs"),
                                          start=randomizer.settings_dir() or None)
