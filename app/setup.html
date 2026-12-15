@@ -264,8 +264,7 @@ function renderLaunch(){const card=$('launchcard');if(!card)return;
   $('launchtxt').textContent=n+' mit starten';
   $('launchinfo').innerHTML=!Object.keys(ES).length?'Suche Emulatoren …':e.ok?(e.warn?`<span style="color:var(--warn)">Ältere mGBA-Version: Skript muss von Hand geladen werden.</span> <a href="#" data-openemu="1" style="color:var(--ink)">Neue Version laden</a>`:esc(e.path))
     :`<span style="color:var(--warn)">${n} nicht eingerichtet.</span> <a href="#" data-openemu="1" style="color:var(--ink)">Emulatoren einrichten</a>`;
-  $('romsel').hidden=!$('name').addEventListener('input',stages);
-$('launch').checked;loadChoices();
+  $('romsel').hidden=!$('launch').checked;loadChoices();
   if(!$('launch').checked)$('romhint').textContent=''}
 let RC=null,rcFor='',rcSel='',rcOther='';
 let rcT=0;
@@ -416,6 +415,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
     const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom:$('launch').checked?chosenRom():''})})).json();
     b.disabled=false;if(r.error)showErr(r.error);else if(r.info)$('runinfo').textContent=r.info;poll()}});
 document.addEventListener('click',e=>{const a=e.target.closest('[data-openemu]');if(!a)return;e.preventDefault();$('emupanel').hidden=false;loadEmus();window.scrollTo({top:0,behavior:'smooth'})});
+$('name').addEventListener('input',stages);
 $('launch').addEventListener('change',()=>{renderLaunch();loadChoices(true)});
 loadEmus();setInterval(()=>{if(!$('emupanel').hidden)loadEmus()},10000);
 async function checkUpd(){try{const j=await (await fetch('/api/update',{cache:'no-store'})).json();
