@@ -164,6 +164,10 @@ tr:last-child td{border-bottom:0}
 .dcol h3{font-size:14px;margin-bottom:8px}
 .dmon{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c,#444);border-radius:12px;padding:12px;margin-bottom:10px;display:grid;gap:8px}
 .dmon.dead{filter:grayscale(1);opacity:.6}
+.pair.open{border-bottom-left-radius:0;border-bottom-right-radius:0;margin-bottom:0;border-bottom-color:transparent}
+.ext{background:var(--card);border:1px solid var(--line);border-top:0;border-left:4px solid var(--c,#444);border-radius:0 0 12px 12px;padding:4px 12px 12px;margin:0 0 12px;gap:16px}
+.ext .dmon{background:none;border:0;padding:6px 0 0;margin:0}
+.ext>div+div .dmon{border-left:1px solid var(--line2);padding-left:14px}
 .dhead{display:flex;gap:10px;align-items:center}
 .dhead img{width:56px;height:56px;image-rendering:pixelated;background:var(--card2);border-radius:10px}
 .dhead .t{font-weight:600}.dhead .s{font-size:12px;color:var(--mute)}
@@ -394,10 +398,10 @@ function renderTeam(){
   if(!rows.length)h+=`<div class="empty">Noch kein Team erkannt. Sobald der Tracker euer Spiel gefunden hat, erscheinen die Pokémon hier – paarweise nebeneinander.</div>`;
   if(rows.length)h+=`<div class="sub" style="margin:-4px 0 8px">Auf ein Paar klicken für Details (Wesen, Werte, Entwicklung …).</div>`;
   for(const r of rows){const c=colOf(r.a);const key=(r.l||r.r||{}).pid;const open=teamOpen===key;
-    h+=`<div class="pair${S.solo?' solo':''}${r.a&&r.a.status==='tot'?' dead':''}" style="--c:${c};cursor:pointer" data-trow="${key}">${monSide('p1',r.l,false,r.ghostL)}
+    h+=`<div class="pair${S.solo?' solo':''}${r.a&&r.a.status==='tot'?' dead':''}${open?' open':''}" style="--c:${c};cursor:pointer" data-trow="${key}">${monSide('p1',r.l,false,r.ghostL)}
       <div class="link"><div class="ch">⛓</div>${esc(r.a?r.a.name:r.an||'ohne Gebiet')}</div>${S.solo?'':monSide('p2',r.r,true,r.ghostR)}</div>`;
     if(open){const ms=S.solo?[['p1',r.l]]:[['p1',r.l],['p2',r.r]];
-      h+=`<div class="dgrid${S.solo?' solo':''}" style="margin:-2px 0 12px">${ms.map(([k,m])=>`<div>${m?monCard(m,S.players[k]?.cap?.cap):'<div class="empty">–</div>'}</div>`).join('')}</div>`}}
+      h+=`<div class="dgrid ext${S.solo?' solo':''}" style="--c:${c}">${ms.map(([k,m])=>`<div>${m?monCard(m,S.players[k]?.cap?.cap,true):'<div class="empty">–</div>'}</div>`).join('')}</div>`}}
   $('main').innerHTML=h}
 function liveCard(k){const p=S.players[k];if(!p)return '';
   // Nur anzeigen, wenn die Begegnung gefangen werden darf (bzw. Shiny). Sonst nichts – außer das Gebiet
@@ -410,7 +414,7 @@ function liveCard(k){const p=S.players[k];if(!p)return '';
   if(xy&&p.label==null&&online(p)){const here=p.here;const b=p.battle;
     h+=`<div class="card"><div class="here" style="margin-top:0"><label>${esc(p.name)} · Gebiet (von Hand)</label><input type="search" data-hq="${k}" placeholder="Gebiet suchen …"><select data-here="${k}"><option value="">– Gebiet wählen –</option>${encOpts(here)}</select>${here==null?`<span class="sub" style="color:var(--warn)">${b&&b.mons&&b.mons.length?'Gebiet wählen – dann siehst du sofort, ob du fangen darfst.':'Gebiet wird gerade nicht erkannt – bitte von Hand wählen.'}</span>`:''}</div></div>`}
   return h}
-function encOpts(sel){const ids=(G.enc_locations&&G.enc_locations.length?G.enc_locations:locList().map(x=>x[0]));
+function encOpts(sel){const seenO=new Set();const ids=(G.enc_locations&&G.enc_locations.length?G.enc_locations:locList().map(x=>x[0])).filter(i=>{const n=G.locations[i];if(seenO.has(n)&&i!==sel)return false;seenO.add(n);return true});
   const extra=locList().filter(([i])=>!ids.includes(i));
   return ids.map(i=>`<option value="${i}"${i===sel?' selected':''}>${esc(G.locations[i])}</option>`).join('')+
     `<optgroup label="Weitere Orte">${extra.map(([i,t])=>`<option value="${i}"${i===sel?' selected':''}>${esc(t)}</option>`).join('')}</optgroup>`}
@@ -434,7 +438,9 @@ function cell(a,k){const e=a[k];if(!e)return `<span class="ph">offen</span>`;
 function renderGebiete(){
   const ks=SLOTS();const isOpen=a=>a.label>=0&&ks.some(k=>!a[k]);
   const have=new Set(S.areas.map(a=>a.label));
-  const ph=(G.enc_locations||[]).filter(l=>!have.has(l)).map(l=>({label:l,name:G.locations[l],ph:true,status:'offen'}));
+  const haveN=new Set(S.areas.map(a=>a.name));const seenN=new Set();
+  const ph=(G.enc_locations||[]).filter(l=>{const n=G.locations[l];if(have.has(l)||haveN.has(n)||seenN.has(n))return false;seenN.add(n);return true})
+    .map(l=>({label:l,name:G.locations[l],ph:true,status:'offen'}));   // gleich benannte Orte nur einmal
   const c={};for(const a of S.areas){const k=a.status==='laufend'?'wartet':a.status;c[k]=(c[k]||0)+1}c.offen=S.areas.filter(isOpen).length+ph.length;
   const F=S.solo?[['alle','Alle'],['offen','Offen'],['verbunden','Gefangen'],['verpasst','Verpasst'],['tot','Tot']]:[['alle','Alle'],['offen','Offen'],['verbunden','Verbunden'],['wartet','Wartet'],['verpasst','Verpasst'],['tot','Tot']];
   const rows=filter==='offen'?S.areas.filter(isOpen).concat(ph):filter==='alle'?S.areas.concat(ph):S.areas.filter(a=>a.status===filter||(filter==='wartet'&&a.status==='laufend'));
@@ -509,10 +515,10 @@ function evoHtml(m,cap){if(m.evo===undefined)return '';let h='';
     return `<div>→ <b>${esc(spName(e[2]))}</b>: ${esc(evoCond(e))}${soon}${lvl&&cap&&lvl>cap?' <span class="capover">über Cap</span>':''}</div>`}).join(''):'<div class="kv">Entwickelt sich nicht weiter</div>';
   const nm=m.next_moves||[];h+=nm.length?`<div class="kv">Neue Attacken: ${nm.map(x=>`<b>${esc((G.moves||[])[x[1]]||x[1])}</b> (Lv. ${x[0]})`).join(' · ')}</div>`:'';
   return `<div class="evo">${h}</div>`}
-function monCard(m,cap){const x=areaOf(m.pid),c=x?colOf(x.a):'#3a4260',N=natInfo(m.nature);
+function monCard(m,cap,noHead){const x=areaOf(m.pid),c=x?colOf(x.a):'#3a4260',N=natInfo(m.nature);
   if(m.is_egg)return `<div class="dmon"><div class="dhead"><span style="font-size:34px">🥚</span><div><div class="t">Ei</div><div class="s">noch nicht geschlüpft</div></div></div></div>`;
-  let h=`<div class="dmon${m.hp===0?' dead':''}" style="--c:${c}"><div class="dhead">${img(m.species)}<div><div class="t">${esc(m.nick||spName(m.species))}</div>
-    <div class="s">${esc(spName(m.species))} · Lv. ${esc(m.level)}${m.maxhp?` · KP ${m.hp==null?'?':esc(m.hp)}/${esc(m.maxhp)}`:''}${x?' · '+esc(x.a.name):''}</div></div></div>`;
+  let h=`<div class="dmon${m.hp===0?' dead':''}" style="--c:${c}">`+(noHead?'':`<div class="dhead">${img(m.species)}<div><div class="t">${esc(m.nick||spName(m.species))}</div>
+    <div class="s">${esc(spName(m.species))} · Lv. ${esc(m.level)}${m.maxhp?` · KP ${m.hp==null?'?':esc(m.hp)}/${esc(m.maxhp)}`:''}${x?' · '+esc(x.a.name):''}</div></div></div>`);
   if(DV.wesen&&N)h+=`<div class="kv">Wesen: <b>${esc(N.name)}</b>${N.up?'':' · neutral'}</div>`;
   if(DV.freund&&m.friendship!=null&&!m.is_egg){const f=m.friendship,ok=f>=220;
     h+=`<div class="kv frd">Freundschaft: <b${ok?' class="ok"':''}>${f}</b> / 255</div>`}
@@ -531,8 +537,8 @@ function renderBox(){const ks=SLOTS().filter(k=>S.players[k]);let rows=[];
   let h=alertsHtml()+`<h2 class="sec"><span>Box · lebende ${S.solo?'Pokémon':'Paare'}</span><span>${rows.length}</span></h2>`;
   if(!rows.length)h+=`<div class="empty">Keine lebenden ${S.solo?'Pokémon':'Paare'} in der Box. Tote stehen im Friedhof.</div>`;
   for(const r of rows){const open=bankOpen===r.a.label;
-    h+=`<div class="pair${S.solo?' solo':''}" style="--c:${colOf(r.a)};cursor:pointer" data-brow="${r.a.label}">${monSide(ks[0],r.ms[0],false)}<div class="link"><div class="ch">⛓</div>${esc(r.a.name)}</div>${S.solo?'':monSide(ks[1],r.ms[1],true)}</div>`;
-    if(open)h+=`<div class="dgrid${S.solo?' solo':''}" style="margin:-2px 0 12px">${r.ms.map((m,i)=>`<div>${monCard(m,S.players[ks[i]]?.cap?.cap)}</div>`).join('')}</div>`}
+    h+=`<div class="pair${S.solo?' solo':''}${open?' open':''}" style="--c:${colOf(r.a)};cursor:pointer" data-brow="${r.a.label}">${monSide(ks[0],r.ms[0],false)}<div class="link"><div class="ch">⛓</div>${esc(r.a.name)}</div>${S.solo?'':monSide(ks[1],r.ms[1],true)}</div>`;
+    if(open)h+=`<div class="dgrid ext${S.solo?' solo':''}" style="--c:${colOf(r.a)}">${r.ms.map((m,i)=>`<div>${monCard(m,S.players[ks[i]]?.cap?.cap,true)}</div>`).join('')}</div>`}
   // alle übrigen Box-Pokémon (ohne lebendes Paar): Partner fehlt, gesperrt, ohne Gebiet …
   const shown=new Set(rows.flatMap(r=>r.ms.map(m=>m.pid)));
   for(const k of ks){const rest=(S.players[k].box||[]).filter(m=>!shown.has(m.pid)&&!m.is_egg);
