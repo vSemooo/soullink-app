@@ -175,8 +175,8 @@ def _scan():
 
 def status(force=False):
     """Pro Konsole: Pfad, Herkunft (eigener Pfad/gefunden/geladen), Hinweise, Download-Stand.
-    Die Suche auf der Festplatte läuft im Hintergrund (höchstens alle 30 s)."""
-    if (force or time.time() - _FOUND["t"] > 30) and not _FOUND["busy"]:
+    Gesucht wird einmal beim Start und bei „Erneut suchen“."""
+    if (force or not _FOUND["t"]) and not _FOUND["busy"]:       # nur einmal suchen, danach nur auf Knopfdruck
         _FOUND["busy"] = True
         if force or not _FOUND["t"]:
             _scan()                     # erstes Mal / „Erneut suchen“: Ergebnis abwarten

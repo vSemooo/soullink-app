@@ -130,8 +130,8 @@ def _scan():
 
 
 def scan(force=False):
-    """Dateiliste (höchstens alle 20 s neu, „Neu einlesen“ sofort)."""
-    if (force or time.time() - _CACHE["t"] > 20) and not _CACHE["busy"]:
+    """Dateiliste (höchstens alle 5 min neu, „Neu einlesen“ sofort)."""
+    if (force or time.time() - _CACHE["t"] > 300) and not _CACHE["busy"]:
         _CACHE["busy"] = True
         if force or not _CACHE["t"]:
             _scan()

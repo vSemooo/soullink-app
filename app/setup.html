@@ -177,11 +177,12 @@ const picked={con:false,game:false,mode:false};   // Schritt für Schritt: näch
 function stages(){const a=picked.con,b=a&&picked.game&&!!game,c=b&&picked.mode&&!!mode;
   $('st2').classList.toggle('closed',!a);$('st3').classList.toggle('closed',!b);$('st4').classList.toggle('closed',!c);
   $('h1').classList.toggle('ok',a);$('h2').classList.toggle('ok',b);$('h3').classList.toggle('ok',c)}
+function setHTML(el,h){if(el.dataset.h!==h){el.innerHTML=h;el.dataset.h=h}}
 function pressed(sel,attr,v){document.querySelectorAll(sel).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset[attr]===v)))}
 function renderConsoles(){
-  $('consoles').innerHTML=CONSOLES.map(([k,n,emu,ic])=>{const e=EM[k]||{};
+  setHTML($('consoles'),CONSOLES.map(([k,n,emu,ic])=>{const e=EM[k]||{};
     const cf=coverFile(n);
-    return `<button class="opt" type="button" data-con="${k}" aria-pressed="${con===k}">${cf?`<img class="conlogo" src="/covers/${encodeURIComponent(cf)}" alt="">`:`<div class="${ic}"></div>`}<div><b>${n}</b><small>${emu}</small></div>${e.running?`<span class="ok">● ${emu} läuft</span>`:`<span class="no">${emu} nicht offen</span>`}</button>`}).join('')}
+    return `<button class="opt" type="button" data-con="${k}" aria-pressed="${con===k}">${cf?`<img class="conlogo" src="/covers/${encodeURIComponent(cf)}" alt="">`:`<div class="${ic}"></div>`}<div><b>${n}</b><small>${emu}</small></div>${e.running?`<span class="ok">● ${emu} läuft</span>`:`<span class="no">${emu} nicht offen</span>`}</button>`}).join(''))}
 const COVER_TITLE={e:'Smaragd',fr:'Feuerrot',lg:'Blattgrün',platin:'Platin',hg:'HeartGold',ss:'SoulSilver',b2:'Schwarz 2',x:'X',y:'Y',or:'Omega Rubin',as:'Alpha Saphir',us:'Ultra Sonne',um:'Ultra Mond'};
 const COVER_MON={e:384,fr:6,lg:3,platin:487,hg:250,ss:249,b2:10022,x:716,y:717,or:383,as:382,us:10155,um:10156};   // Legendäres vom Cover (PokeAPI), falls kein eigenes Bild
 let COVERS=[];fetch('/api/covers').then(r=>r.json()).then(c=>{COVERS=c;renderConsoles();renderGames()}).catch(()=>{});
@@ -190,9 +191,9 @@ function coverUrl(k){const f=coverFile(COVER_TITLE[k]);
   return f?'/covers/'+encodeURIComponent(f):'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/'+COVER_MON[k]+'.png'}
 const GEN_OF={e:3,fr:3,lg:3,platin:4,hg:4,ss:4,b2:5,x:6,y:6,or:6,as:6,us:7,um:7};
 function renderGames(){const list=(GAMES[con]||[]).slice().sort((a,b)=>GEN_OF[a[0]]-GEN_OF[b[0]]);let last=0;
-  $('games').innerHTML=list.length?list.map(([k,n,reg,c,s])=>{const det=(EM[con]||{}).game===k;const g=GEN_OF[k];const hd=g!==last?`<div class="genhd">Gen ${g}</div>`:'';last=g;
+  setHTML($('games'),list.length?list.map(([k,n,reg,c,s])=>{const det=(EM[con]||{}).game===k;const g=GEN_OF[k];const hd=g!==last?`<div class="genhd">Gen ${g}</div>`:'';last=g;
     return hd+`<button class="tile" type="button" data-game="${k}" aria-pressed="${game===k}" style="--c:${c}99">${det?'<span class="run">✓ läuft</span>':''}<div class="art"><img src="${coverUrl(k)}" alt="" loading="lazy"></div><div class="t"><b>${n}</b><small>${reg}</small></div></button>`}).join('')
-    :'<span class="muted">Erst die Konsole wählen.</span>';}
+    :'<span class="muted">Erst die Konsole wählen.</span>');}
 function setCon(k){if(con!==k){con=k;if(!(GAMES[k]||[]).some(g=>g[0]===game)){game=(EM[k]||{}).game||null}}renderConsoles();renderGames();loadRun()}
 function setGame(g){game=g;renderGames();loadRun()}
 function setMode(m){mode=m;pressed('[data-mode]','mode',m);$('hostbox').hidden=m!=='join';$('codebox').hidden=m==='solo';$('ipbox').hidden=m!=='host';
@@ -226,8 +227,10 @@ function renderLaunch(){const card=$('launchcard');if(!card)return;
   $('romsel').hidden=!$('launch').checked;loadChoices();
   $('romhint').textContent=''}
 let RC=null,rcFor='',rcSel='',rcOther='';
-async function loadChoices(){const k=game+'|'+mode+'|'+romKey;if(!game||!$('launch').checked)return;
-  if(rcFor!==k){rcFor=k;rcSel='';rcOther=''}
+let rcT=0;
+async function loadChoices(force){const k=game+'|'+mode+'|'+romKey;if(!game||!$('launch').checked)return;
+  const changed=rcFor!==k;if(changed){rcFor=k;rcSel='';rcOther=''}
+  if(!force&&!changed&&Date.now()-rcT<15000)return;rcT=Date.now();
   try{RC=await (await fetch('/api/rom_choices?'+new URLSearchParams({game,mode:mode||''}),{cache:'no-store'})).json()}catch(e){return}
   renderChoices()}
 function base(p){return String(p||'').split(/[\\/]/).pop()}
@@ -240,7 +243,8 @@ function renderChoices(){if(!RC||RC.error)return;
   opts.push(['none',con==='3ds'?'Ohne ROM (installiertes Spiel in Azahar starten)':'Ohne ROM – nur Emulator öffnen','']);
   if(!rcSel||!opts.some(o=>o[0]===rcSel))rcSel=opts[0][0];
   $('romfor').textContent='ROM für '+(mode==='join'?'diesen Run':'Run '+(RC.nr||String(RC.key||'').split('|')[2]||''));
-  $('romchoices').innerHTML=opts.map(([k,t,p])=>`<label class="rc"><input type="radio" name="rc" value="${k}" ${rcSel===k?'checked':''}> ${esc(t)}<span class="n" title="${esc(p)}">${esc(base(p))}</span></label>`).join('');
+  const html=opts.map(([k,t,p])=>`<label class="rc"><input type="radio" name="rc" value="${k}" ${rcSel===k?'checked':''}> ${esc(t)}<span class="n" title="${esc(p)}">${esc(base(p))}</span></label>`).join('');
+  if($('romchoices').dataset.h!==html){$('romchoices').innerHTML=html;$('romchoices').dataset.h=html}
   const w=[];if(!RC.current&&!RC.has_folders)w.push('Tipp: Unter „📁 ROMs“ deine ROM-Ordner eintragen – dann schlägt die App die ROM selbst vor.');
   else if(!RC.current&&RC.n_free<=2&&RC.has_folders)w.push(RC.n_free?`Nur noch ${RC.n_free} freie ROM${RC.n_free>1?'s':''} im Vorrat.`:'Keine freie randomisierte ROM im Vorrat.');
   $('romhint').textContent=w.join(' ')}
@@ -275,13 +279,13 @@ async function loadRnd(g){let r;try{r=await (await fetch('/api/rnd?game='+g,{cac
   if(G.busy)setTimeout(async()=>{await loadRnd(g);if(!(RND[g].gen||{}).busy)loadLib()},1500)}
 let S=null,runAsk=false;
 function renderRun(){if(!S)return;const r=S.run;romKey=(S.rom_file||{}).key||'';renderLaunch();
-  if(mode==='join'){$('runcard').innerHTML='<span class="muted">Den Run verwaltet der Host.</span>';return}
-  if(!game){$('runcard').innerHTML='<span class="muted">Erst das Spiel wählen.</span>';return}
+  if(mode==='join'){setHTML($('runcard'),'<span class="muted">Den Run verwaltet der Host.</span>');return}
+  if(!game){setHTML($('runcard'),'<span class="muted">Erst das Spiel wählen.</span>');return}
   let h=r&&r.created?`<div class="runrow"><div><b>Run ${r.nr||'?'} wird fortgesetzt</b><div class="muted">${runLine(r)} · angelegt ${fmt(r.created)}</div></div>
     ${runAsk?`<span><button class="btn" data-run="no" type="button">Abbrechen</button> <button class="btn" data-run="new" type="button" style="border-color:var(--red)">Ja, neuer Run</button></span>`:'<button class="btn" data-run="ask" type="button">Neuer Run</button>'}</div>`
     :`<div class="muted">Neuer Run ${r&&r.nr?r.nr:''} wird beim Start angelegt.</div>`;
   if(S.runs&&S.runs.length)h+=`<details style="margin-top:8px"><summary>Alte Runs (${S.runs.length})</summary>${S.runs.map(x=>`<div class="runrow"><div><b>Run ${x.nr||'?'}</b><div class="muted">${runLine(x)} · ${fmt(x.created)}</div></div><button class="btn" data-restore="${esc(x.file)}" type="button">Wiederherstellen</button></div>`).join('')}</details>`;
-  $('runcard').innerHTML=h}
+  setHTML($('runcard'),h)}
 async function loadRun(){if(!built)return;try{S=await (await fetch('/api/state?'+new URLSearchParams(Object.assign(mode?{mode}:{},game?{game}:{})),{cache:'no-store'})).json();renderRun()}catch(e){}}
 async function poll(){
   let s;try{s=await (await fetch('/api/state?'+new URLSearchParams(Object.assign(mode?{mode}:{},game?{game}:{})),{cache:'no-store'})).json()}catch(e){$('runtitle').textContent='Tracker beendet';return}
@@ -313,11 +317,11 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
   else if(d.rgen){const n=+($('rn_'+d.rgen)||{}).value||1;const r=await (await fetch('/api/rnd_gen',{method:'POST',body:JSON.stringify({game:d.rgen,n})})).json();if(r.error)showErr(r.error);else showErr('');loadRnd(d.rgen)}
   else if(d.rstop){await fetch('/api/rnd_stop',{method:'POST',body:JSON.stringify({game:d.rstop})});loadRnd(d.rstop)}
   else if(b.id==='libbtn'){$('libpanel').hidden=!$('libpanel').hidden;loadLib()}
-  else if(b.id==='librescan'){b.textContent='Lese …';await loadLib(true);b.textContent='↻ Neu einlesen';rcFor='';loadChoices()}
-  else if(b.id==='libadd'){const r=await (await fetch('/api/lib_folder_add',{method:'POST',body:'{}'})).json();if(r.error)showErr(r.error);loadLib(true);rcFor='';loadChoices()}
-  else if(d.delf!==undefined){await fetch('/api/lib_folder_remove',{method:'POST',body:JSON.stringify({path:d.delf})});loadLib(true);loadChoices()}
-  else if(d.orig){await fetch('/api/lib_original',{method:'POST',body:JSON.stringify({game:d.orig,path:d.path})});loadLib();loadChoices()}
-  else if(d.unorig){await fetch('/api/lib_original',{method:'POST',body:JSON.stringify({game:d.unorig,path:''})});loadLib();loadChoices()}
+  else if(b.id==='librescan'){b.textContent='Lese …';await loadLib(true);b.textContent='↻ Neu einlesen';loadChoices(true)}
+  else if(b.id==='libadd'){const r=await (await fetch('/api/lib_folder_add',{method:'POST',body:'{}'})).json();if(r.error)showErr(r.error);loadLib(true);loadChoices(true)}
+  else if(d.delf!==undefined){await fetch('/api/lib_folder_remove',{method:'POST',body:JSON.stringify({path:d.delf})});loadLib(true);loadChoices(true)}
+  else if(d.orig){await fetch('/api/lib_original',{method:'POST',body:JSON.stringify({game:d.orig,path:d.path})});loadLib();loadChoices(true)}
+  else if(d.unorig){await fetch('/api/lib_original',{method:'POST',body:JSON.stringify({game:d.unorig,path:''})});loadLib();loadChoices(true)}
   else if(b.id==='emubtn'){$('emupanel').hidden=!$('emupanel').hidden;renderEmus();if(!$('emupanel').hidden)loadEmus()}
   else if(b.id==='emuscan'){b.textContent='Suche …';await loadEmus(true);b.textContent='↻ Erneut suchen'}
   else if(d.epick){const r=await (await fetch('/api/emu_pick',{method:'POST',body:JSON.stringify({con:d.epick})})).json();if(r.error)showErr(r.error);loadEmus()}
@@ -333,8 +337,8 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
     const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom:$('launch').checked?chosenRom():''})})).json();
     b.disabled=false;if(r.error)showErr(r.error);else if(r.info)$('runinfo').textContent=r.info;poll()}});
 document.addEventListener('click',e=>{const a=e.target.closest('[data-openemu]');if(!a)return;e.preventDefault();$('emupanel').hidden=false;loadEmus();window.scrollTo({top:0,behavior:'smooth'})});
-$('launch').addEventListener('change',()=>{renderLaunch()});
-loadEmus();setInterval(()=>{if(!$('emupanel').hidden||!Object.keys(ES).length)loadEmus()},10000);
+$('launch').addEventListener('change',()=>{renderLaunch();loadChoices(true)});
+loadEmus();setInterval(()=>{if(!$('emupanel').hidden)loadEmus()},10000);
 async function checkUpd(){try{const j=await (await fetch('/api/update',{cache:'no-store'})).json();
   const h=document.querySelector('.head h1');if(h&&j.installed&&!h.querySelector('.ver'))h.insertAdjacentHTML('beforeend',`<span class="ver">${j.installed}</span>`);
   const u=$('updline');u.hidden=!j.update;
