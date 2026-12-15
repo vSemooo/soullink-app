@@ -10,7 +10,7 @@ set BAU=%TEMP%\soullink_app_bau
 if not exist ausgabe mkdir ausgabe
 
 echo === 1/2  SoulLink.exe bauen (Version %SOULLINK_VERSION%) ===
-%PY% -m pip install --upgrade pyinstaller ndspy pywebview
+%PY% -m pip install --upgrade pyinstaller ndspy pywebview py7zr
 set P=%~dp0..\app
 %PY% -m PyInstaller --noconfirm --onefile --windowed --name SoulLink --icon "%~dp0..\starter\SoulLink.ico" --paths "%P%" --workpath "%BAU%\build" --distpath "%BAU%\dist" --specpath "%BAU%" --add-data "%P%\ui.html;." --add-data "%P%\setup.html;." --add-data "%P%\overlay.html;." --add-data "%P%\gamedata_platin_de.json;." --add-data "%P%\gamedata_b2_de.json;." --add-data "%P%\gamedata_xy_de.json;." --add-data "%P%\gamedata_usum_de.json;." --add-data "%P%\gamedata_emerald_de.json;." --add-data "%P%\gamedata_frlg_de.json;." --add-data "%P%\gamedata_hgss_de.json;." --add-data "%P%\orte_xy.json;." "%~dp0..\starter\start_app.py"
 if not exist "%BAU%\dist\SoulLink.exe" (

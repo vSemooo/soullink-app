@@ -25,7 +25,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pyinstaller ndspy pywebview
+          python -m pip install pyinstaller ndspy pywebview py7zr
           choco install innosetup --no-progress -y
 
       - name: Version festlegen

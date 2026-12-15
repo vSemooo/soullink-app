@@ -66,11 +66,28 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
 .updline{margin:0 0 12px;padding:9px 12px;border-radius:9px;background:#2a2410;border:1px solid #5c4b14;color:#f2d27a;font-size:13px;display:flex;gap:10px;align-items:center}
 .updline button{margin-left:auto;background:#e6b545;color:#1a1400;border:0;border-radius:7px;padding:5px 11px;font-weight:700;cursor:pointer}
 .ver{color:var(--mute);font-size:11px;margin-left:8px;font-weight:500}
+.head .emubtn{margin-left:auto}
+.emurow{display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid #1e2333}
+.emurow:first-of-type{border-top:0}
+.emurow .p{font-size:11.5px;color:var(--mute);font-family:Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.emurow .w{color:var(--warn);font-family:inherit;white-space:normal}
+.emurow .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+.badge{font-size:11px;padding:3px 9px;border-radius:20px;white-space:nowrap}
+.badge.ok{background:#1d3b2a;color:#5be08a}.badge.no{background:#3a1a20;color:#ffb3bf}
+.bar{height:4px;background:#20263a;border-radius:3px;overflow:hidden;margin-top:5px}.bar i{display:block;height:100%;background:var(--ok)}
+.launch{margin-top:10px}
+.launch .line{display:flex;gap:8px;align-items:center;margin-top:8px}
+.launch input[type=text]{font-family:Consolas,monospace;font-size:12px;padding:9px 10px}
 </style>
 </head>
 <body>
 <div class="wrap">
- <div class="head"><i></i><h1>SoulLink Tracker</h1></div>
+ <div class="head"><i></i><h1>SoulLink Tracker</h1><button class="btn emubtn" id="emubtn" type="button">⚙ Emulatoren</button></div>
+ <div class="card" id="emupanel" hidden style="margin:10px 0 6px">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><b>Emulatoren</b><button class="btn" id="emuscan" type="button">↻ Erneut suchen</button></div>
+  <div id="emulist"><span class="muted">Suche …</span></div>
+  <div class="muted" style="margin-top:8px">Heruntergeladene Emulatoren landen im SoulLink-Ordner unter „emulatoren“ – keine Adminrechte nötig. Bei eigenem Pfad bleiben deine Einstellungen (Tasten, BIOS) wie sie sind.</div>
+ </div>
  <div class="updline" id="updline" hidden></div>
  <div class="lead" id="lead">Konsole und Spiel wählen. Der Emulator wird automatisch gefunden.</div>
 
@@ -104,6 +121,12 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
   <div class="stage closed" id="st4"><div>
   <div class="step">4 · Run</div>
   <div class="card" id="runcard"><span class="muted">Lädt …</span></div>
+  <div class="card launch" id="launchcard">
+   <label class="check"><input type="checkbox" id="launch" checked> <span id="launchtxt">Emulator mit starten</span></label>
+   <div id="launchinfo" class="muted" style="margin-top:6px"></div>
+   <div class="line" id="romsel"><input type="text" id="rompath" placeholder="ROM-Datei (leer = nur Emulator öffnen)" autocomplete="off"><button class="btn" id="rompick" type="button" title="ROM wählen">📂</button></div>
+   <div class="muted" id="romhint" style="margin-top:6px"></div>
+  </div>
 
   <div id="err" class="err" hidden></div>
   <div class="go">
@@ -158,8 +181,33 @@ function showErr(t){$('err').hidden=!t;$('err').textContent=t||''}
 const CON_OF={e:'gba',fr:'gba',lg:'gba',hg:'ds',ss:'ds',platin:'ds',b2:'ds',x:'3ds',y:'3ds',or:'3ds',as:'3ds',us:'3ds',um:'3ds'};
 function fmt(t){if(!t)return '–';const d=new Date(t*1000);return d.toLocaleDateString('de-DE')+' '+d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}
 function runLine(r){return `${r.solo?'Nuzlocke':'Soul Link'} · ${esc(r.players.join(' & ')||'noch keine Spieler')} · ${r.paare} ${r.solo?'gefangen':'Paare'} · ${r.tote} Tote${r.gameover?' · Game Over':''}`}
+
+const ECON={gba:'mGBA',ds:'melonDS','3ds':'Azahar'};let ES={},romKey='',romLoaded='';
+async function loadEmus(force){try{ES=await (await fetch(force?'/api/emu_rescan':'/api/emu_status',force?{method:'POST',body:'{}'}:{cache:'no-store'})).json();renderEmus();renderLaunch()}catch(e){}}
+function renderEmus(){if($('emupanel').hidden)return;
+  $('emulist').innerHTML=['ds','gba','3ds'].map(k=>{const e=ES[k]||{};const d=e.dl||{};
+    const info=d.busy?`<div class="p" style="font-family:inherit">${esc(d.msg||'')}${d.pct?' '+d.pct+' %':''}</div><div class="bar"><i style="width:${d.pct||0}%"></i></div>`
+      :d.error?`<div class="p w">${esc(d.error)}</div>`
+      :e.warn?`<div class="p">${esc(e.path)}</div><div class="p w">${esc(e.warn)}</div>`
+      :e.ok?`<div class="p" title="${esc(e.path)}">${esc(e.path)}</div><div class="muted" style="font-size:11px">${esc(e.src)}</div>`
+      :'<div class="p" style="font-family:inherit">Nicht gefunden</div>';
+    const acts=d.busy?'':`<button class="btn" data-epick="${k}" type="button">Pfad wählen</button>`+
+      (!e.ok||e.warn?`<button class="btn" data-edl="${k}" type="button">⬇ ${e.warn?'Neue Version laden':'Herunterladen'}</button>`:'')+
+      (e.src==='eigener Pfad'?`<button class="btn" data-ereset="${k}" type="button" title="Eigenen Pfad vergessen">✕</button>`:'')+
+      (e.ok&&!e.warn?'<span class="badge ok">Bereit</span>':'');
+    return `<div class="emurow"><div><b>${e.name||ECON[k]}</b><div class="muted" style="font-size:11px">${{ds:'DS',gba:'GBA','3ds':'3DS'}[k]}</div></div><div style="min-width:0">${info}</div><div class="acts">${acts}</div></div>`}).join('');
+  if(['ds','gba','3ds'].some(k=>((ES[k]||{}).dl||{}).busy))setTimeout(()=>loadEmus(),800)}
+function renderLaunch(){const card=$('launchcard');if(!card)return;
+  card.hidden=!game;if(!game)return;
+  const e=ES[con]||{};const n=ECON[con];
+  $('launchtxt').textContent=n+' mit starten';
+  $('launchinfo').innerHTML=!Object.keys(ES).length?'Suche Emulatoren …':e.ok?(e.warn?`<span style="color:var(--warn)">Ältere mGBA-Version: Skript muss von Hand geladen werden.</span> <a href="#" data-openemu="1" style="color:var(--ink)">Neue Version laden</a>`:esc(e.path))
+    :`<span style="color:var(--warn)">${n} nicht eingerichtet.</span> <a href="#" data-openemu="1" style="color:var(--ink)">Emulatoren einrichten</a>`;
+  if(romLoaded!==romKey){romLoaded=romKey;$('rompath').value=(S&&S.rom_file&&S.rom_file.path)||''}
+  $('romsel').hidden=!$('launch').checked;
+  $('romhint').textContent=!$('launch').checked?'':con==='3ds'?'Installierte Spiele (CIA): leer lassen und in Azahar starten.':$('rompath').value?'Die ROM merkt sich die App für diesen Run.':'Neuer Run? Dann hier die ROM für diesen Run wählen.'}
 let S=null,runAsk=false;
-function renderRun(){if(!S)return;const r=S.run;
+function renderRun(){if(!S)return;const r=S.run;romKey=(S.rom_file||{}).key||'';renderLaunch();
   if(mode==='join'){$('runcard').innerHTML='<span class="muted">Den Run verwaltet der Host.</span>';return}
   if(!game){$('runcard').innerHTML='<span class="muted">Erst das Spiel wählen.</span>';return}
   let h=r&&r.created?`<div class="runrow"><div><b>Run ${r.nr||'?'} wird fortgesetzt</b><div class="muted">${runLine(r)} · angelegt ${fmt(r.created)}</div></div>
@@ -172,7 +220,7 @@ async function poll(){
   let s;try{s=await (await fetch('/api/state?'+new URLSearchParams(Object.assign(mode?{mode}:{},game?{game}:{})),{cache:'no-store'})).json()}catch(e){$('runtitle').textContent='Tracker beendet';return}
   S=s;
   try{EM=await (await fetch('/api/emus',{cache:'no-store'})).json()}catch(e){}
-  if(!built){built=true;const c=s.settings||{};$('name').value=c.name||'';$('code').value=c.code||'';$('host').value=c.host||'';$('auto').checked=!!c.autostart;
+  if(!built){built=true;const c=s.settings||{};$('name').value=c.name||'';$('code').value=c.code||'';$('host').value=c.host||'';$('auto').checked=!!c.autostart;$('launch').checked=c.launch_emu!==false;
     romName=c.rom_name||'';setRom(romName);
     if(c.mode)setMode(c.mode);
     const det=EM['3ds']&&EM['3ds'].running?'3ds':EM.ds&&EM.ds.running?'ds':EM.gba&&EM.gba.running?'gba':null;
@@ -195,6 +243,12 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
   else if(d.run==='new'){runAsk=false;const r=await (await fetch('/api/new_run',{method:'POST',body:JSON.stringify({mode,game})})).json();if(r.error)showErr(r.error);loadRun()}
   else if(d.restore){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Sicher? Nochmal klicken';return}
     const r=await (await fetch('/api/restore_run',{method:'POST',body:JSON.stringify({mode,game,file:d.restore})})).json();if(r.error)showErr(r.error);loadRun()}
+  else if(b.id==='emubtn'){$('emupanel').hidden=!$('emupanel').hidden;renderEmus();if(!$('emupanel').hidden)loadEmus()}
+  else if(b.id==='emuscan'){b.textContent='Suche …';await loadEmus(true);b.textContent='↻ Erneut suchen'}
+  else if(d.epick){const r=await (await fetch('/api/emu_pick',{method:'POST',body:JSON.stringify({con:d.epick})})).json();if(r.error)showErr(r.error);loadEmus()}
+  else if(d.ereset){await fetch('/api/emu_path',{method:'POST',body:JSON.stringify({con:d.ereset,path:''})});loadEmus(true)}
+  else if(d.edl){const r=await (await fetch('/api/emu_download',{method:'POST',body:JSON.stringify({con:d.edl})})).json();if(r.error)showErr(r.error);loadEmus()}
+  else if(b.id==='rompick'){const r=await (await fetch('/api/emu_rom_pick',{method:'POST',body:JSON.stringify({game,key:romKey})})).json();if(r.path){$('rompath').value=r.path;renderLaunch()}}
   else if(b.id==='rombtn')$('romfile').click();
   else if(b.id==='romforget'){await fetch('/api/forget_rom',{method:'POST',body:'{}'});setRom('')}
   else if(b.id==='open')openUi(S);
@@ -204,8 +258,12 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
     if(!mode)return showErr('Bitte Host, Beitreten oder Solo wählen.');if(!$('name').value.trim())return showErr('Bitte deinen Namen eingeben.');
     if(mode==='join'&&!$('host').value.trim())return showErr('Bitte die IP des Hosts eingeben.');
     b.disabled=true;
-    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,values:romName&&con==='ds'?'custom':'original'})})).json();
-    b.disabled=false;if(r.error)showErr(r.error);poll()}});
+    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,values:romName&&con==='ds'?'custom':'original',launch:$('launch').checked&&!!(ES[con]||{}).ok,rom:$('launch').checked?$('rompath').value.trim():'',rom_key:romKey})})).json();
+    b.disabled=false;if(r.error)showErr(r.error);else if(r.info)$('runinfo').textContent=r.info;poll()}});
+document.addEventListener('click',e=>{const a=e.target.closest('[data-openemu]');if(!a)return;e.preventDefault();$('emupanel').hidden=false;loadEmus();window.scrollTo({top:0,behavior:'smooth'})});
+$('launch').addEventListener('change',()=>{renderLaunch()});
+$('rompath').addEventListener('change',async()=>{const r=await (await fetch('/api/emu_rom_set',{method:'POST',body:JSON.stringify({key:romKey,path:$('rompath').value})})).json();if(r.error)showErr(r.error);else showErr('');renderLaunch()});
+loadEmus();setInterval(()=>{if(!$('emupanel').hidden||!Object.keys(ES).length)loadEmus()},10000);
 $('romfile').addEventListener('change',async()=>{const f=$('romfile').files[0];if(!f)return;$('romtxt').textContent='Lese ROM …';showErr('');
   try{const r=await (await fetch('/api/rom',{method:'POST',headers:{'X-File-Name':encodeURIComponent(f.name)},body:f})).json();if(r.error){showErr(r.error);setRom('')}else setRom(r.name)}catch(e){showErr('ROM konnte nicht gesendet werden.')}
   $('romfile').value=''});

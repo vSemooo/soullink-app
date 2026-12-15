@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-STARTER_VERSION = 1          # hochzählen, wenn sich diese Datei ändert (und starter/STARTER_VERSION mit)
+STARTER_VERSION = 2          # hochzählen, wenn sich diese Datei ändert (und starter/STARTER_VERSION mit)
 
 FROZEN = getattr(sys, "frozen", False)
 HERE = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
@@ -91,7 +91,8 @@ if __name__ == "__main__":
 
 # Nur für PyInstaller: alles Nötige mit in die EXE (Notfall-Version, falls nie ein Download geklappt hat).
 if False:  # noqa
-    import soullink, launcher, updater, memreader, romdata, runs, rules, b2_mem, platin_mem, hgss_mem, gba_mem, mgba_client, pkm3, pkm4, pkm5, pkm6, xy_mem, azahar, diagnose, diagnose_citra  # noqa
+    import soullink, launcher, updater, memreader, romdata, runs, rules, b2_mem, platin_mem, hgss_mem, gba_mem, mgba_client, pkm3, pkm4, pkm5, pkm6, xy_mem, azahar, diagnose, diagnose_citra, emulatoren  # noqa
+    import py7zr, tkinter, tkinter.filedialog  # noqa
     import webview  # noqa
     import ndspy.rom, ndspy.narc, ndspy.code, ndspy.lz10  # noqa
     import json, ctypes, ctypes.wintypes, http.server, socketserver, email, argparse, uuid, queue, webbrowser, hashlib, zipfile, socket, re, glob, datetime, random, math, itertools, functools, collections, base64, csv, html, ipaddress, subprocess, tempfile, traceback, io, shutil, threading, urllib.request, struct, zlib  # noqa

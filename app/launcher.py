@@ -130,8 +130,20 @@ def detect_emus():
     return out
 
 
+def _rom_key(game, mode, run_summary):
+    """Schlüssel, unter dem die ROM des Runs gemerkt wird. Noch nicht angelegter Run: nächste freie Nummer."""
+    import emulatoren
+    nr = (run_summary or {}).get("nr")
+    if not nr and mode != "join":
+        try:
+            nr = 1 + max([x.get("nr") or 0 for x in runs.list_archived(sl.DATA_DIR, game)] or [0])
+        except Exception:
+            nr = 0
+    return emulatoren.rom_key(game, mode, nr)
+
+
 def public_settings(cfg):
-    return {k: cfg.get(k, "") for k in ("mode", "name", "code", "host", "port", "rom_name", "autostart", "values", "game")}
+    return {k: cfg.get(k, "") for k in ("mode", "name", "code", "host", "port", "rom_name", "autostart", "values", "game", "launch_emu")}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -193,6 +205,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
             except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
                 pass
+        elif self.path.startswith("/api/emu_status"):
+            import emulatoren
+            self._json(emulatoren.status())
         elif self.path.startswith("/api/emus"):
             self._json(detect_emus())
         elif self.path.startswith("/api/state"):
@@ -210,7 +225,19 @@ class Handler(BaseHTTPRequestHandler):
                     runs.ensure_numbers(sl.DATA_DIR, None, runs.run_path(sl.DATA_DIR, cfg_now))
             except Exception:
                 pass
+            try:
+                import emulatoren
+                g_now = (s.cfg.get("game") if s else None) or wantg or sl.load_settings().get("game")
+                m_now = (s.mode if s else None) or want or sl.load_settings().get("mode")
+                r_now = runs.summary(s.store.run.s) if s and s.store else runs.current(
+                    sl.DATA_DIR, dict(sl.load_settings(), **({"mode": want} if want else {}),
+                                      **({"game": wantg} if wantg else {})))
+                rk = _rom_key(g_now, m_now, r_now)
+                rom = {"key": rk, "path": emulatoren.get_rom(rk)}
+            except Exception:
+                rom = {"key": "", "path": ""}
             self._json({
+                "rom_file": rom,
                 "settings": public_settings(sl.load_settings()),
                 "running": bool(s), "mode": s.mode if s else None,
                 "ui_url": s.ui_url if s else None,
@@ -261,6 +288,46 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(min(n, 100000)) or b"{}")
         except Exception:
             return self._json({"error": "ungültige Anfrage"}, 400)
+        if self.path.startswith("/api/emu_"):
+            import emulatoren
+            con = body.get("con")
+            if self.path == "/api/emu_pick":
+                if con not in emulatoren.EMUS:
+                    return self._json({"error": "Unbekannte Konsole."})
+                p = emulatoren.pick_file("emu", con)
+                if p:
+                    emulatoren.set_path(con, p)
+                    log(f"{emulatoren.EMUS[con]['name']}: Pfad gesetzt ({p}).")
+                return self._json({"ok": True, "path": p})
+            if self.path == "/api/emu_path":
+                p = str(body.get("path") or "").strip().strip('"')
+                if con not in emulatoren.EMUS:
+                    return self._json({"error": "Unbekannte Konsole."})
+                if p and not os.path.isfile(p):
+                    return self._json({"error": f"Datei nicht gefunden: {p}"})
+                emulatoren.set_path(con, p)
+                return self._json({"ok": True})
+            if self.path == "/api/emu_download":
+                err = emulatoren.download(con)
+                return self._json({"error": err} if err else {"ok": True})
+            if self.path == "/api/emu_rescan":
+                return self._json(emulatoren.status(force=True))
+            if self.path == "/api/emu_rom_pick":
+                p = emulatoren.pick_file("rom", emulatoren.CON_OF.get(body.get("game")))
+                if p and body.get("key"):
+                    emulatoren.set_rom(body["key"], p)
+                return self._json({"ok": True, "path": p})
+            if self.path == "/api/emu_rom_set":
+                p = str(body.get("path") or "").strip().strip('"')
+                if p and not os.path.isfile(p):
+                    return self._json({"error": f"ROM nicht gefunden: {p}"})
+                if body.get("key"):
+                    emulatoren.set_rom(body["key"], p)
+                return self._json({"ok": True})
+            if self.path == "/api/emu_launch":
+                ok, msg = emulatoren.launch(body.get("game"), str(body.get("rom") or ""))
+                return self._json({"ok": ok, "info": msg} if ok else {"error": msg})
+            return self._json({"error": "nicht gefunden"}, 404)
         if self.path == "/api/start":
             cfg = sl.load_settings()
             if body.get("values") in ("original", "custom"):
@@ -269,6 +336,8 @@ class Handler(BaseHTTPRequestHandler):
                 cfg["game"] = body["game"]
             if cfg.get("game") not in sl.GAMEDATAS:
                 return self._json({"error": "Bitte das Spiel auswählen."})
+            if "launch" in body:
+                cfg["launch_emu"] = bool(body["launch"])
             for k in ("mode", "name", "code", "host", "autostart"):
                 if k in body:
                     cfg[k] = body[k]
@@ -277,9 +346,34 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "Bitte auswählen: hosten, mitspielen oder allein spielen."})
             if not (cfg.get("name") or "").strip():
                 return self._json({"error": "Bitte einen Namen eingeben."})
+            rom = str(body.get("rom") or "").strip().strip('"')
+            if body.get("launch") and rom and not os.path.isfile(rom):
+                return self._json({"error": f"ROM nicht gefunden: {rom}"})
+            body["rom"] = rom
             sl.save_settings(cfg)
             err = start_session(cfg)
-            return self._json({"error": err} if err else {"ok": True})
+            if err:
+                return self._json({"error": err})
+            info = ""
+            if body.get("launch"):
+                try:
+                    import emulatoren
+                    rom = str(body.get("rom") or "")
+                    s = STATE["session"]
+                    try:
+                        key = _rom_key(cfg["game"], cfg.get("mode"),
+                                       runs.summary(s.store.run.s) if s and s.store else None)
+                    except Exception:
+                        key = body.get("rom_key")
+                    if rom and key:
+                        emulatoren.set_rom(key, rom)
+                    ok, info = emulatoren.launch(cfg["game"], rom)
+                    if not ok:
+                        log(f"Emulator: {info}")
+                except Exception as e:
+                    info = f"Emulator konnte nicht gestartet werden: {e}"
+                    log(info)
+            return self._json({"ok": True, "info": info})
         if self.path in ("/api/new_run", "/api/restore_run"):
             s = STATE["session"]
             if s and s.mode == "join":
@@ -350,8 +444,23 @@ def serve():
     cfg = sl.load_settings()
     if cfg.get("autostart") and cfg.get("mode") and cfg.get("name") and cfg.get("game") in sl.GAMEDATAS:
         log("Automatischer Start mit gespeicherten Einstellungen …")
-        start_session(cfg)
+        if not start_session(cfg) and cfg.get("launch_emu"):
+            try:
+                import emulatoren
+                s = STATE["session"]
+                r = runs.summary(s.store.run.s) if s and s.store else runs.current(sl.DATA_DIR, cfg)
+                rom = emulatoren.get_rom(_rom_key(cfg["game"], cfg.get("mode"), r))
+                ok, info = emulatoren.launch(cfg["game"], rom)
+                if info:
+                    log(f"Emulator: {info}")
+            except Exception as e:
+                log(f"Emulator konnte nicht gestartet werden: {e}")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        import emulatoren
+        threading.Thread(target=emulatoren.status, daemon=True).start()   # Emulatoren schon mal suchen
+    except Exception:
+        pass
     return url
 
 
