@@ -63,9 +63,32 @@ class B2Reader:
                     return sb
         return None
 
+    @staticmethod
+    def _table_ids(t, o=0):
+        ent = [struct.unpack_from("<II", t, o + i * 8) for i in range(12)]
+        if not all(f in (0, 1) and i < 700 for i, f in ent):
+            return None
+        return {i for i, f in ent if f == 1}
+
     def _overlays(self):
-        t = self.read(OVERLAY_TABLE, 12 * 8)
-        return {struct.unpack_from("<I", t, i * 8)[0] for i in range(12) if u32(t, i * 8 + 4) == 1}
+        """Geladene Code-Module. Die Tabelle liegt je nach ROM (z. B. vom Randomizer gepatcht) etwas anders –
+        deshalb wird sie gesucht, wenn an der bekannten Stelle nichts Sinnvolles steht."""
+        addr = getattr(self, "_ovl", None) or OVERLAY_TABLE
+        ids = self._table_ids(self.read(addr, 12 * 8))
+        if ids and ids & {OVERLAY_FIELD, OVERLAY_BATTLE}:
+            self._ovl = addr
+            return ids
+        now = time.time()
+        if now - getattr(self, "_ovl_scan", 0) > 3.0:
+            self._ovl_scan = now
+            lo = 0x021F0000
+            ram = self.read(lo, 0x02200000 - lo)
+            for o in range(0, len(ram) - 96, 8):
+                ids = self._table_ids(ram, o)
+                if ids and ids & {OVERLAY_FIELD, OVERLAY_BATTLE}:
+                    self._ovl = lo + o
+                    return ids
+        return ids or set()
 
     def in_battle(self):
         return OVERLAY_BATTLE in self._overlays()
@@ -156,6 +179,29 @@ class B2Reader:
             a, b = pids_at(p0), pids_at(p1)
             if a and b and a <= mine | a and a & mine and not b <= set(exclude_pids):
                 return HEAP_LO + o
+        return self._find_copies(ram, mine, exclude_pids)
+
+    def _find_copies(self, ram, mine, exclude_pids=()):
+        """Ersatz, wenn die Kampf-Übergabe nicht zu finden ist (manche vom Randomizer gepatchte ROMs):
+        Für den Kampf legt das Spiel eine Kopie des eigenen Teams an, direkt dahinter (+0x560) das Gegner-Team.
+        Rückgabe: Adresse der Kopie + 1 (ungerade = Kennzeichen für read_dto)."""
+        if not mine:
+            return None
+        step = 8 + 6 * PARTY_SIZE + 0x30          # 0x560
+        for o in range(0, len(ram) - step - 8 - PARTY_SIZE, 4):
+            mx, cnt = struct.unpack_from("<II", ram, o)
+            if mx != 6 or not 1 <= cnt <= 6:
+                continue
+            m = decode(ram[o + 8:o + 8 + PARTY_SIZE])
+            if not m or m["pid"] not in mine:
+                continue
+            mx2, cnt2 = struct.unpack_from("<II", ram, o + step)
+            if mx2 != 6 or not 1 <= cnt2 <= 6:
+                continue
+            e = decode(ram[o + step + 8:o + step + 8 + PARTY_SIZE])
+            if not e or e["pid"] in mine or e["pid"] in set(exclude_pids):
+                continue
+            return HEAP_LO + o + 1
         return None
 
     def find_battle_mons(self, mons):
@@ -183,6 +229,16 @@ class B2Reader:
         return {"hp": hp, "maxhp": mx}
 
     def read_dto(self, addr):
+        if addr & 1:                              # Ersatzweg über die Team-Kopien (siehe _find_copies)
+            p0 = addr - 1
+            p1 = p0 + 8 + 6 * PARTY_SIZE + 0x30
+            player, enemy = self.read_party_at(p0), self.read_party_at(p1)
+            tid = self.trainer_id()
+            # wilde Pokémon tragen in Gen 5 schon die Trainer-ID des Spielers, Trainer-Pokémon eine fremde
+            trainer = bool(enemy and tid and any(m.get("otid") != tid for m in enemy))
+            z = (self.location() or {}).get("map")
+            return {"type": BATTLE_TYPE_TRAINER if trainer else 0, "map": z, "label": self.label_for_zone(z),
+                    "player": player, "enemy": enemy, "enemy2": None, "result": 0, "status": 0}
         b = self.read(addr - 0x24, 0x34)
         t = u32(b, 0)
         zone = struct.unpack_from("<H", b, 0x12)[0]
