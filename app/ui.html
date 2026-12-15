@@ -15,6 +15,7 @@ button{cursor:pointer}
 [hidden]{display:none!important}
 .app{display:grid;grid-template-rows:48px 1fr;height:100%}
 /* Kopfzeile */
+.top .logo .ver{margin-left:7px;font-size:11px;font-weight:500;color:var(--mute)}
 .tbtn.upd{background:#3a2f0c;border-color:#6b5414;color:#f2d27a;font-weight:700}
 .top{display:flex;align-items:center;gap:10px;padding:0 16px;background:var(--bar);border-bottom:1px solid var(--line2);font-size:13px;min-width:0}
 .logo{display:flex;gap:9px;align-items:center;font-weight:700;letter-spacing:.3px;font-size:14px;white-space:nowrap}
@@ -583,7 +584,8 @@ function renderRun(){const R=RUNS;
   $('main').innerHTML=h}
 let runMsg='',DUMPNOTE='',dumpMsg='',UPD=null;
 // Update-Hinweis: fragt das eigene Startfenster (nur in der installierten App vorhanden)
-async function checkUpd(){try{const j=await (await fetch(BACK+'/api/update',{cache:'no-store'})).json();UPD=j.update?j:null}catch(e){UPD=null}showUpd()}
+async function checkUpd(){try{const j=await (await fetch(BACK+'/api/update',{cache:'no-store'})).json();UPD=j.update?j:null;
+    const lg=document.querySelector('.top .logo');if(lg&&j.installed&&!lg.querySelector('.ver'))lg.insertAdjacentHTML('beforeend',`<span class="ver">${String(j.installed).replace(/[<>&]/g,'')}</span>`)}catch(e){UPD=null}showUpd()}
 function showUpd(){const b=$('updbtn');if(!b)return;b.hidden=!UPD;if(!UPD)return;
   const fight=S&&Object.values(S.players||{}).some(p=>p&&p.battle);
   b.textContent=fight?`⬆ Update ${UPD.latest} – nach dem Kampf`:`⬆ Update ${UPD.latest} – jetzt neu starten`;b.disabled=!!fight;
