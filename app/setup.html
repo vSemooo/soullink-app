@@ -118,6 +118,7 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><b>Emulatoren</b><button class="btn" id="emuscan" type="button">↻ Erneut suchen</button></div>
   <div id="emulist"><span class="muted">Suche …</span></div>
   <div class="emurow" id="zxrow" style="border-top:1px solid #1e2333"></div>
+  <div class="emurow" id="zxset"></div>
   <div class="muted" style="margin-top:8px">Heruntergeladene Emulatoren landen im SoulLink-Ordner unter „emulatoren“ – keine Adminrechte nötig. Bei eigenem Pfad bleiben deine Einstellungen (Tasten, BIOS) wie sie sind.</div>
  </div>
  <div class="updline" id="updline" hidden></div>
@@ -217,6 +218,7 @@ function runLine(r){return `${r.solo?'Nuzlocke':'Soul Link'} · ${esc(r.players.
 const ECON={gba:'mGBA',ds:'melonDS','3ds':'Azahar'};let ES={},romKey='';
 async function loadEmus(force){try{ES=await (await fetch(force?'/api/emu_rescan':'/api/emu_status',force?{method:'POST',body:'{}'}:{cache:'no-store'})).json();renderEmus();renderLaunch()}catch(e){}}
 async function loadZX(){let r;try{r=await (await fetch('/api/rnd?game='+(game||'platin'),{cache:'no-store'})).json()}catch(e){return}ZX=r;
+  $('zxset').innerHTML=`<div><b>Einstellungen</b><div class="muted" style="font-size:11px">.rnqs-Ordner</div></div><div style="min-width:0"><div class="p" title="${esc(r.settings_dir||'')}">${esc(r.settings_dir||'–')}</div><div class="muted" style="font-size:11px">${r.settings_own?'eigener Ordner':'automatisch (zuletzt benutzt)'} – hier geht „.rnqs laden“ auf</div></div><div class="acts"><button class="btn" id="zxdir" type="button">Ordner wählen</button>${r.settings_own?'<button class="btn" id="zxdirreset" type="button" title="Wieder automatisch">✕</button>':''}</div>`;
   $('zxrow').innerHTML=`<div><b>Randomizer ZX</b><div class="muted" style="font-size:11px">${r.java?'Java ✓':'<span style="color:var(--warn)">Java fehlt</span>'}</div></div><div style="min-width:0">${r.jar?`<div class="p" title="${esc(r.bat||r.jar)}">${esc(r.bat||r.jar)}</div><div class="muted" style="font-size:11px">${r.bat?'öffnet über '+esc(base(r.bat)):'keine launcher-.bat gefunden – öffnet die .jar'}</div>`:'<div class="p" style="font-family:inherit">launcher_WINDOWS.bat bzw. PokeRandoZX.jar nicht gefunden</div>'}</div><div class="acts"><button class="btn" id="rndjar" type="button">Pfad wählen</button>${r.jar&&r.java?'<span class="badge ok">Bereit</span>':''}</div>`}
 let ZX={};
 function renderEmus(){if($('emupanel').hidden)return;loadZX();
@@ -360,6 +362,8 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
   else if(d.run==='new'){runAsk=false;const r=await (await fetch('/api/new_run',{method:'POST',body:JSON.stringify({mode,game})})).json();if(r.error)showErr(r.error);loadRun()}
   else if(d.restore){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Sicher? Nochmal klicken';return}
     const r=await (await fetch('/api/restore_run',{method:'POST',body:JSON.stringify({mode,game,file:d.restore})})).json();if(r.error)showErr(r.error);loadRun()}
+  else if(b.id==='zxdir'){await fetch('/api/rnd_setdir',{method:'POST',body:'{}'});loadZX()}
+  else if(b.id==='zxdirreset'){await fetch('/api/rnd_setdir',{method:'POST',body:JSON.stringify({reset:true})});loadZX()}
   else if(b.id==='rndjar'){const r=await (await fetch('/api/rnd_jar',{method:'POST',body:'{}'})).json();if(r.error)showErr(r.error);loadZX()}
   else if(b.id==='libbtn'){$('libpanel').hidden=!$('libpanel').hidden;loadLib()}
   else if(b.id==='librescan'){b.textContent='Lese …';await loadLib(true);b.textContent='↻ Neu einlesen';loadChoices(true)}

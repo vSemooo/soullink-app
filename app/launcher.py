@@ -459,11 +459,17 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json({"error": err})
                     log(f"Randomizer gewählt: {p}")
                 return self._json({"ok": True, "path": p})
+            if self.path == "/api/rnd_setdir":
+                import rombib
+                d = "" if body.get("reset") else rombib.pick_folder()
+                if d or body.get("reset"):
+                    randomizer.set_settings_dir(d)
+                return self._json({"ok": True, "path": d})
             if game not in sl.GAMEDATAS:
                 return self._json({"error": "Unbekanntes Spiel."})
             if self.path == "/api/rnd_rnqs":
                 p = emulatoren.pick_file("datei", types=("Randomizer-Einstellungen (*.rnqs)", "*.rnqs"),
-                                         start=os.path.dirname(randomizer.find_jar() or "") or None)
+                                         start=randomizer.settings_dir() or None)
                 if not p:
                     return self._json({"ok": True})
                 try:

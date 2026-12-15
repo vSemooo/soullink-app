@@ -150,11 +150,35 @@ def set_rnqs(game, data, name, source="eigene"):
         em.save(c)
 
 
+def settings_dir():
+    """Ordner, in dem das .rnqs-Auswahlfenster aufgeht: selbst gewählt, sonst zuletzt benutzt,
+    sonst ein Ordner namens „…Settings…“ in den ROM-Ordnern, sonst der ZX-Ordner."""
+    c = _cfg()
+    for d in (c.get("settings_dir"), c.get("last_rnqs_dir")):
+        if d and os.path.isdir(d):
+            return d
+    import rombib
+    for base in rombib.folders():
+        try:
+            for f in os.listdir(base):
+                if "setting" in f.lower() and os.path.isdir(os.path.join(base, f)):
+                    return os.path.join(base, f)
+        except OSError:
+            pass
+    jar = find_jar()
+    return os.path.dirname(jar) if jar else ""
+
+
+def set_settings_dir(d):
+    _set(settings_dir=d or None)
+
+
 def load_rnqs_file(game, path):
     data = open(path, "rb").read()
     if not data or len(data) > 200_000:
         raise ValueError("Das sieht nicht nach einer .rnqs-Einstellungsdatei aus.")
     set_rnqs(game, data, os.path.basename(path), "eigene")
+    _set(last_rnqs_dir=os.path.dirname(path))
 
 
 def export_rnqs(game):
@@ -193,7 +217,8 @@ def status(game):
     orig = (em.load().get("original") or {}).get(game, "")
     return {"java": find_java(), "jar": find_jar(), "rnqs": rnqs_info(game),
             "original": orig if orig and os.path.isfile(orig) else "", "out": out_dir(game),
-            "bat": launcher_bat(s_jar) if (s_jar := find_jar()) else "", "gen": GEN.get(game) or {}, "folders": bool(rombib.folders()), "prefix": prefix_for(game),
+            "bat": launcher_bat(s_jar) if (s_jar := find_jar()) else "", "settings_dir": settings_dir(),
+            "settings_own": bool(_cfg().get("settings_dir")), "gen": GEN.get(game) or {}, "folders": bool(rombib.folders()), "prefix": prefix_for(game),
             "next_index": int((_cfg().get("index") or {}).get(prefix_for(game).lower(), 0)) + 1,
             "index": {k: v for k, v in (_cfg().get("index") or {}).items()}}
 
@@ -266,7 +291,12 @@ def _work(game, n, prefix=None):
                                 rnqs_path(game)], cwd=os.path.dirname(jar), capture_output=True,
                                timeout=1800, creationflags=flags)
             if not os.path.isfile(out):
-                out = _find_output(out, t0) or out
+                found = _find_output(out, t0)
+                if found and found != out:
+                    try:
+                        os.replace(found, out)            # z. B. „…_0007.cxi.cxi“ -> „…_0007.cxi“
+                    except OSError:
+                        out = found
                 targets[i] = out
             if not os.path.isfile(out):
                 msg = (r.stderr or r.stdout or b"").decode("utf-8", "replace").strip().splitlines()
