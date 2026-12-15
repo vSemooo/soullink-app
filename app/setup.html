@@ -203,7 +203,7 @@ const GAMES={gba:[['e','Pokémon Smaragd','Hoenn · noch im Test','#2e8b57','Sm'
 let con=null,game=null,mode=null,built=false,EM={};
 let cur=1;const MODE_N={host:'Host',join:'Beitreten',solo:'Solo'};
 function canGo(n){return n<=1||(n<=2&&!!con)||(n<=3&&!!con&&!!game)||(n<=4&&!!con&&!!game&&!!mode&&!!$('name').value.trim()&&(mode!=='join'||!!$('host').value.trim()))}
-function go(n){if(!canGo(n))return;if(n<cur){if(n<=3){mode=null;setMode(null)}if(n<=2){game=null;renderGames()}if(n<=1){con=null;renderConsoles();renderGames()}}cur=n;for(let i=1;i<=4;i++)$('st'+i).hidden=i!==n;if(n===4)loadRun();stages();window.scrollTo({top:0})}
+function go(n){if(!canGo(n))return;if(n<cur){if(n<=2){game=null;renderGames()}if(n<=1){con=null;renderConsoles();renderGames()}}cur=n;for(let i=1;i<=4;i++)$('st'+i).hidden=i!==n;if(n===4)loadRun();stages();window.scrollTo({top:0})}
 function stages(){const C=CONSOLES.find(c=>c[0]===con),G=(GAMES[con]||[]).find(g=>g[0]===game);
   const cf=C&&coverFile(C[1]),nm=$('name').value.trim();
   const v=[C?(cf?`<img src="/covers/${encodeURIComponent(cf)}" alt="">`:`<div class="${C[3]}"></div>`)+`<span class="v">${esc(C[1].replace('Nintendo ',''))}</span>`:'<span class="v">wählen …</span>',
@@ -365,7 +365,8 @@ async function poll(){
   let s;try{s=await (await fetch('/api/state?'+new URLSearchParams(Object.assign(mode?{mode}:{},game?{game}:{})),{cache:'no-store'})).json()}catch(e){$('runtitle').textContent='Tracker beendet';return}
   S=s;
   try{EM=await (await fetch('/api/emus',{cache:'no-store'})).json()}catch(e){}
-  if(!built){built=true;const c=s.settings||{};$('name').value=c.name||'';$('code').value=c.code||'';$('host').value=c.host||'';$('auto').checked=!!c.autostart;$('launch').checked=c.launch_emu!==false;}
+  if(!built){built=true;const c=s.settings||{};$('name').value=c.name||'';$('code').value=c.code||'';$('host').value=c.host||'';$('auto').checked=!!c.autostart;$('launch').checked=c.launch_emu!==false;
+    if(c.mode)setMode(c.mode);}
   if(document.activeElement&&document.activeElement.closest&&!document.activeElement.closest('#consoles,#games')){renderConsoles();renderGames()}else if(!document.activeElement||document.activeElement===document.body){renderConsoles();renderGames()}
   $('ips').innerHTML=(s.ips.length?s.ips:['(keine – Hamachi/Radmin an?)']).map(ip=>`<code>${esc(ip)}</code>`).join('');
   $('form').hidden=s.running;$('running').hidden=!s.running;
