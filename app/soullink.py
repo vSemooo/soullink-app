@@ -693,6 +693,13 @@ def make_handler(store, code, run_ctx=None):
                     return self._json({"error": f"Speichern ging nicht: {e}"})
                 store.note(f"Speicherabzug von {who} gespeichert: daten\\diagnose\\abzuege\\{os.path.basename(path)}")
                 self._json({"ok": True})
+            elif self.path == "/api/rnqs":
+                try:
+                    import randomizer
+                    g = body.get("game") if body.get("game") in GAMEDATAS else store.run.s.get("game")
+                    self._json(randomizer.export_rnqs(g))
+                except Exception as e:
+                    self._json({"error": f"Einstellungen nicht verfügbar: {e}"})
             elif self.path in ("/api/run_new", "/api/run_restore"):
                 import runs
                 if run_ctx is None or not self._local():
@@ -799,6 +806,22 @@ class Session:
                     time.sleep(5)
             threading.Thread(target=sender, daemon=True).start()
             threading.Thread(target=heartbeat, daemon=True).start()
+
+            def rnqs_sync():
+                """Randomizer-Einstellungen des Hosts übernehmen (gleiche Einstellungen, eigene Seeds)."""
+                while not self.stop_ev.is_set():
+                    try:
+                        import randomizer
+                        data = json.dumps({"code": code, "game": self.cfg.get("game")}).encode("utf-8")
+                        req = urllib.request.Request(f"http://{host}:{self.port}/api/rnqs", data,
+                                                     {"Content-Type": "application/json"})
+                        resp = json.loads(urllib.request.urlopen(req, timeout=5).read())
+                        if isinstance(resp, dict) and not resp.get("error"):
+                            randomizer.import_from_host(resp)
+                    except Exception:
+                        pass
+                    self.stop_ev.wait(30)
+            threading.Thread(target=rnqs_sync, daemon=True).start()
             send = q.put
             self.link = f"Verbinde mit {host} …"
             self.log(f"Verbinde mit Host {host}:{self.port} … Oberfläche: {self.ui_url}")

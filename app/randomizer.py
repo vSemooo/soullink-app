@@ -1,0 +1,256 @@
+"""Randomizer (Stufe 4): Vorrat randomisierter ROMs mit dem Universal Pokemon Randomizer ZX erzeugen.
+
+- Einstellungen pro Spiel als .rnqs (aus der ZX-Oberfläche gespeichert). Die App legt eine Kopie in
+  daten/randomizer/<spiel>.rnqs ab. Beim Mitspieler (Beitreten) kommen die Einstellungen automatisch vom Host –
+  gleiche Einstellungen, aber jeder Durchlauf hat seinen eigenen Zufalls-Seed.
+- Erzeugt wird aus der Original-ROM der Bibliothek in <erster ROM-Ordner>\\Randomizer\\<Spiel>\\.
+  Jede ROM bekommt ihr Log (Seed, was wo ist) daneben. Danach tauchen sie in der Bibliothek als „Frei“ auf.
+- Aufruf: java -Xmx4096M -jar PokeRandoZX.jar cli -i <Original> -o <Ziel> -s <.rnqs> -l
+"""
+import base64
+import glob
+import hashlib
+import os
+import shutil
+import subprocess
+import threading
+import time
+
+import emulatoren as em
+import soullink as sl
+
+RND_DIR = os.path.join(sl.DATA_DIR, "randomizer")
+GEN = {}            # Spiel -> {"busy", "done", "total", "msg", "error"}
+_STOP = {}
+
+
+def _cfg():
+    return em.load().get("randomizer") or {}
+
+
+def _set(**kw):
+    with em._LOCK:
+        c = em.load()
+        r = c.setdefault("randomizer", {})
+        for k, v in kw.items():
+            if v is None:
+                r.pop(k, None)
+            else:
+                r[k] = v
+        em.save(c)
+
+
+# ---------------------------------------------------------------- Java und Randomizer finden
+
+def find_java():
+    own = _cfg().get("java")
+    if own and os.path.isfile(own):
+        return own
+    names = ["java.exe", "java"] if os.name == "nt" else ["java"]
+    jh = os.environ.get("JAVA_HOME")
+    if jh:
+        for n in names:
+            p = os.path.join(jh, "bin", n)
+            if os.path.isfile(p):
+                return p
+    for n in names:
+        p = shutil.which(n)
+        if p:
+            return p
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+        if not base:
+            continue
+        for pat in ("Java\\*\\bin\\java.exe", "Eclipse Adoptium\\*\\bin\\java.exe", "Microsoft\\jdk*\\bin\\java.exe",
+                    "Zulu\\*\\bin\\java.exe", "Amazon Corretto\\*\\bin\\java.exe", "Common Files\\Oracle\\Java\\javapath\\java.exe"):
+            hits = sorted(glob.glob(os.path.join(base, pat)), reverse=True)
+            if hits:
+                return hits[0]
+    return ""
+
+
+_JAR = {"t": 0, "v": ""}
+
+
+def find_jar():
+    own = _cfg().get("jar")
+    if own and os.path.isfile(own):
+        return own
+    if time.time() - _JAR["t"] < 60:
+        return _JAR["v"]
+    home = os.path.expanduser("~")
+    import rombib
+    bases = [os.path.join(home, d) for d in ("Downloads", "Desktop", "Documents", os.path.join("OneDrive", "Desktop"))]
+    bases += rombib.folders() + [os.path.join(sl.APP_DIR, "randomizer")]
+    hit = ""
+    for b in bases:
+        if not os.path.isdir(b):
+            continue
+        depth0 = b.rstrip("\\/").count(os.sep)
+        for root, dirs, files in os.walk(b):
+            if root.count(os.sep) - depth0 >= 3:
+                dirs[:] = []
+            for f in files:
+                fl = f.lower()
+                if fl.endswith(".jar") and ("pokerandozx" in fl or ("randomizer" in fl and "zx" in fl)):
+                    hit = os.path.join(root, f)
+                    break
+            if hit:
+                break
+        if hit:
+            break
+    _JAR.update(t=time.time(), v=hit)
+    return hit
+
+
+def set_jar(path):
+    _set(jar=path or None)
+    _JAR["t"] = 0
+
+
+# ---------------------------------------------------------------- Einstellungen (.rnqs)
+
+def rnqs_path(game):
+    return os.path.join(RND_DIR, f"{game}.rnqs")
+
+
+def rnqs_info(game):
+    p = rnqs_path(game)
+    meta = (_cfg().get("rnqs") or {}).get(game) or {}
+    if not os.path.isfile(p):
+        return {}
+    return {"name": meta.get("name") or os.path.basename(p), "from": meta.get("from") or "eigene",
+            "t": os.path.getmtime(p), "hash": meta.get("hash") or ""}
+
+
+def set_rnqs(game, data, name, source="eigene"):
+    os.makedirs(RND_DIR, exist_ok=True)
+    tmp = rnqs_path(game) + ".tmp"
+    open(tmp, "wb").write(data)
+    os.replace(tmp, rnqs_path(game))
+    with em._LOCK:
+        c = em.load()
+        c.setdefault("randomizer", {}).setdefault("rnqs", {})[game] = {
+            "name": name, "from": source, "hash": hashlib.sha1(data).hexdigest()}
+        em.save(c)
+
+
+def load_rnqs_file(game, path):
+    data = open(path, "rb").read()
+    if not data or len(data) > 200_000:
+        raise ValueError("Das sieht nicht nach einer .rnqs-Einstellungsdatei aus.")
+    set_rnqs(game, data, os.path.basename(path), "eigene")
+
+
+def export_rnqs(game):
+    """Für den Mitspieler: Einstellungen des Hosts als Base64."""
+    p = rnqs_path(game)
+    if not os.path.isfile(p):
+        return {"game": game, "data": ""}
+    data = open(p, "rb").read()
+    return {"game": game, "name": rnqs_info(game).get("name"), "hash": hashlib.sha1(data).hexdigest(),
+            "data": base64.b64encode(data).decode("ascii")}
+
+
+def import_from_host(resp):
+    """Antwort des Hosts übernehmen (nur wenn sich etwas geändert hat). True, wenn neu gespeichert."""
+    game, data = resp.get("game"), resp.get("data")
+    if game not in sl.GAMEDATAS or not data:
+        return False
+    if rnqs_info(game).get("hash") == resp.get("hash"):
+        return False
+    set_rnqs(game, base64.b64decode(data), resp.get("name") or f"{game}.rnqs", "Host")
+    em._log(f"Randomizer-Einstellungen für {sl.GAMEDATAS[game]['title']} vom Host übernommen.")
+    return True
+
+
+# ---------------------------------------------------------------- Erzeugen
+
+def out_dir(game):
+    import rombib
+    title = sl.GAMEDATAS[game]["title"] if game in sl.GAMEDATAS else game
+    base = next((d for d in rombib.folders() if os.path.isdir(d)), os.path.join(sl.DATA_DIR, "roms"))
+    return os.path.join(base, "Randomizer", title)
+
+
+def status(game):
+    import rombib
+    orig = (em.load().get("original") or {}).get(game, "")
+    return {"java": find_java(), "jar": find_jar(), "rnqs": rnqs_info(game),
+            "original": orig if orig and os.path.isfile(orig) else "", "out": out_dir(game),
+            "gen": GEN.get(game) or {}, "folders": bool(rombib.folders())}
+
+
+def _next_names(game, ext, n):
+    d = out_dir(game)
+    title = (sl.GAMEDATAS[game]["title"] if game in sl.GAMEDATAS else game).replace(" ", "_")
+    used = set(os.listdir(d)) if os.path.isdir(d) else set()
+    out, i = [], 1
+    while len(out) < n:
+        name = f"{title}_SL_{i:04d}{ext}"
+        if name not in used:
+            out.append(os.path.join(d, name))
+        i += 1
+    return out
+
+
+def _work(game, n):
+    st = GEN[game]
+    try:
+        s = status(game)
+        java, jar, src = s["java"], s["jar"], s["original"]
+        targets = _next_names(game, os.path.splitext(src)[1].lower(), n)
+        os.makedirs(os.path.dirname(targets[0]), exist_ok=True)
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        for i, out in enumerate(targets):
+            if _STOP.get(game):
+                st["msg"] = "Abgebrochen."
+                break
+            st.update(done=i, msg=f"Erzeuge {i + 1} von {n} … {os.path.basename(out)}")
+            t0 = time.time()
+            r = subprocess.run([java, "-Xmx4096M", "-jar", jar, "cli", "-i", src, "-o", out, "-s",
+                                rnqs_path(game), "-l"], cwd=os.path.dirname(jar), capture_output=True,
+                               timeout=1800, creationflags=flags)
+            if not os.path.isfile(out):
+                msg = (r.stderr or r.stdout or b"").decode("utf-8", "replace").strip().splitlines()
+                raise RuntimeError("Randomizer meldet: " + (" ".join(msg[-3:])[:400] or f"Rückgabewert {r.returncode}"))
+            em._log(f"Randomisiert: {os.path.basename(out)} ({time.time() - t0:.0f} s)")
+            st["done"] = i + 1
+        else:
+            st["msg"] = f"Fertig – {n} neue ROM{'s' if n > 1 else ''} im Vorrat."
+        st.update(busy=False, error="")
+    except subprocess.TimeoutExpired:
+        st.update(busy=False, error="Der Randomizer hat zu lange gebraucht (über 30 min) und wurde abgebrochen.")
+    except Exception as ex:
+        st.update(busy=False, error=str(ex))
+        em._log(f"Randomizer: {ex}")
+    finally:
+        _STOP.pop(game, None)
+        import rombib
+        rombib.scan(force=True)
+
+
+def generate(game, n):
+    if game not in sl.GAMEDATAS:
+        return "Unbekanntes Spiel."
+    if (GEN.get(game) or {}).get("busy"):
+        return "Läuft schon."
+    s = status(game)
+    if not s["java"]:
+        return "Java wurde nicht gefunden. Ist Java installiert?"
+    if not s["jar"]:
+        return "Randomizer ZX nicht gefunden – bitte unter „📁 ROMs“ die PokeRandoZX.jar wählen."
+    if not s["rnqs"]:
+        return "Für dieses Spiel sind noch keine Randomizer-Einstellungen (.rnqs) geladen."
+    if not s["original"]:
+        return "Bitte zuerst die Original-ROM dieses Spiels markieren („Als Original“)."
+    try:
+        n = max(1, min(20, int(n)))
+    except (TypeError, ValueError):
+        n = 1
+    GEN[game] = {"busy": True, "done": 0, "total": n, "msg": "Startet …", "error": ""}
+    threading.Thread(target=_work, args=(game, n), daemon=True).start()
+    return ""
+
+
+def stop(game):
+    _STOP[game] = True

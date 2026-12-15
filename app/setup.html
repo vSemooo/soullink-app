@@ -77,6 +77,12 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
 .tag{font-size:11px;padding:2px 8px;border-radius:20px;white-space:nowrap}
 .tag.o{background:#20263a;color:#c9cfe2}.tag.r{background:#1a2c45;color:#8fc1ff}.tag.f{background:#1d3b2a;color:#5be08a}.tag.u{background:#33202a;color:#ff9fb0}
 .mini{font-size:11px;padding:3px 8px;border-radius:7px}
+.rndhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;margin:0 0 10px;padding-bottom:10px;border-bottom:1px solid #1e2333}
+.rndhead .p{font-family:Consolas,monospace;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:50%}
+.rnd{margin:8px 0 4px 14px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:12px}
+.rnd .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rnd input[type=number]{width:60px;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:4px 6px;color:var(--ink)}
+.rnd .w{color:var(--warn)}.rnd .e{color:#ffb3bf}
 .rc{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:13px;margin-top:6px;cursor:pointer}
 .rc input{accent-color:var(--red)}.rc .n{margin-left:auto;font-family:Consolas,monospace;font-size:11.5px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:55%}
 .emurow{display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid #1e2333}
@@ -97,6 +103,7 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
  <div class="head"><i></i><h1>SoulLink Tracker</h1><button class="btn emubtn" id="libbtn" type="button">📁 ROMs</button><button class="btn" id="emubtn" type="button">⚙ Emulatoren</button></div>
  <div class="card" id="libpanel" hidden style="margin:10px 0 6px">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>ROM-Bibliothek</b><button class="btn" id="librescan" type="button">↻ Neu einlesen</button></div>
+  <div class="rndhead" id="rndhead"></div>
   <div class="muted">Ordner, die durchsucht werden</div>
   <div class="chips" id="libfolders"></div>
   <div id="libgames"></div>
@@ -248,7 +255,24 @@ async function loadLib(force){if($('libpanel').hidden)return;
   $('libfolders').innerHTML=L.folders.map(d=>`<span class="chip">${esc(d)}<button data-delf="${esc(d)}" type="button" title="Entfernen">✕</button></span>`).join('')+'<button class="btn mini" id="libadd" type="button">+ Ordner</button>';
   $('libgames').innerHTML=!L.games.length?`<div class="muted" style="padding:8px 0">${L.folders.length?'Keine unterstützten ROMs in diesen Ordnern gefunden.':'Noch kein Ordner eingetragen.'}</div>`:
     L.games.map(g=>`<details class="libg"${g.game===game?' open':''}><summary><b>${esc(g.title)}</b><span class="muted">${g.n_orig?'1 Original · ':''}${g.n_rand} randomisiert (${g.n_free} frei)</span></summary>`+
-      g.files.map(f=>`<div class="libf"><span class="n" title="${esc(f.path)}">${esc(f.name)}</span>${LIBTAG(f)}${f.original?`<button class="btn mini" data-unorig="${g.game}" type="button">Kein Original</button>`:`<button class="btn mini" data-orig="${g.game}" data-path="${esc(f.path)}" type="button">Als Original</button>`}</div>`).join('')+'</details>').join('')}
+      `<div class="rnd" id="rnd_${g.game}"><span class="muted">Randomizer …</span></div>`+
+      g.files.map(f=>`<div class="libf"><span class="n" title="${esc(f.path)}">${esc(f.name)}</span>${LIBTAG(f)}${f.original?`<button class="btn mini" data-unorig="${g.game}" type="button">Kein Original</button>`:`<button class="btn mini" data-orig="${g.game}" data-path="${esc(f.path)}" type="button">Als Original</button>`}</div>`).join('')+'</details>').join('');
+  L.games.forEach(g=>loadRnd(g.game))}
+const RND={};
+async function loadRnd(g){let r;try{r=await (await fetch('/api/rnd?game='+g,{cache:'no-store'})).json()}catch(e){return}
+  RND[g]=r;const el=$('rnd_'+g);if(!el||r.error)return;
+  $('rndhead').innerHTML=`<b>Randomizer ZX</b>${r.jar?`<span class="p" title="${esc(r.jar)}">${esc(r.jar)}</span>`:'<span style="color:var(--warn)">nicht gefunden</span>'}<button class="btn mini" id="rndjar" type="button">${r.jar?'Ändern':'PokeRandoZX.jar wählen'}</button><span class="muted" style="margin-left:auto">${r.java?'Java ✓':'<span style="color:var(--warn)">Java nicht gefunden</span>'}</span>`;
+  const G=r.gen||{},q=r.rnqs||{};const join=mode==='join';
+  const set=q.name?`Einstellungen: <b>${esc(q.name)}</b>${q.from==='Host'?' <span class="muted">(vom Host)</span>':''}`:`<span class="w">${join?'Einstellungen kommen automatisch vom Host, sobald ihr verbunden seid.':'Noch keine Einstellungen (.rnqs) geladen.'}</span>`;
+  const why=!r.original?'Erst die Original-ROM markieren.':!q.name?'':!r.jar?'Randomizer ZX wählen (oben).':!r.java?'Java fehlt.':'';
+  el.innerHTML=`<div class="row">${set}${join?'':`<button class="btn mini" data-rnqs="${g}" type="button" style="margin-left:auto">${q.name?'Andere .rnqs laden':'.rnqs laden'}</button>`}</div>`+
+   `<div class="row" style="margin-top:8px">${G.busy?`<span>${esc(G.msg||'')}</span><button class="btn mini" data-rstop="${g}" type="button" style="margin-left:auto">Abbrechen</button>`:
+     `Vorrat erzeugen: <input type="number" min="1" max="20" value="5" id="rn_${g}"> ROMs <button class="btn mini" data-rgen="${g}" type="button" ${why?'disabled title="'+esc(why)+'"':''} style="margin-left:auto">🎲 Erzeugen</button>`}</div>`+
+   (G.busy?`<div class="bar"><i style="width:${Math.round(100*(G.done||0)/(G.total||1))}%"></i></div>`:'')+
+   (G.error?`<div class="e" style="margin-top:6px">${esc(G.error)}</div>`:!G.busy&&G.msg?`<div class="muted" style="margin-top:6px">${esc(G.msg)}</div>`:'')+
+   (why&&!G.busy?`<div class="w" style="margin-top:6px">${esc(why)}</div>`:'')+
+   `<div class="muted" style="margin-top:6px">Ziel: ${esc(r.out)} · mit Log (Seed, Begegnungen …) neben jeder ROM</div>`;
+  if(G.busy)setTimeout(async()=>{await loadRnd(g);if(!(RND[g].gen||{}).busy)loadLib()},1500)}
 let S=null,runAsk=false;
 function renderRun(){if(!S)return;const r=S.run;romKey=(S.rom_file||{}).key||'';renderLaunch();
   if(mode==='join'){$('runcard').innerHTML='<span class="muted">Den Run verwaltet der Host.</span>';return}
@@ -284,6 +308,10 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
   else if(d.run==='new'){runAsk=false;const r=await (await fetch('/api/new_run',{method:'POST',body:JSON.stringify({mode,game})})).json();if(r.error)showErr(r.error);loadRun()}
   else if(d.restore){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Sicher? Nochmal klicken';return}
     const r=await (await fetch('/api/restore_run',{method:'POST',body:JSON.stringify({mode,game,file:d.restore})})).json();if(r.error)showErr(r.error);loadRun()}
+  else if(b.id==='rndjar'){await fetch('/api/rnd_jar',{method:'POST',body:'{}'});loadLib()}
+  else if(d.rnqs){const r=await (await fetch('/api/rnd_rnqs',{method:'POST',body:JSON.stringify({game:d.rnqs})})).json();if(r.error)showErr(r.error);loadRnd(d.rnqs)}
+  else if(d.rgen){const n=+($('rn_'+d.rgen)||{}).value||1;const r=await (await fetch('/api/rnd_gen',{method:'POST',body:JSON.stringify({game:d.rgen,n})})).json();if(r.error)showErr(r.error);else showErr('');loadRnd(d.rgen)}
+  else if(d.rstop){await fetch('/api/rnd_stop',{method:'POST',body:JSON.stringify({game:d.rstop})});loadRnd(d.rstop)}
   else if(b.id==='libbtn'){$('libpanel').hidden=!$('libpanel').hidden;loadLib()}
   else if(b.id==='librescan'){b.textContent='Lese …';await loadLib(true);b.textContent='↻ Neu einlesen';rcFor='';loadChoices()}
   else if(b.id==='libadd'){const r=await (await fetch('/api/lib_folder_add',{method:'POST',body:'{}'})).json();if(r.error)showErr(r.error);loadLib(true);rcFor='';loadChoices()}

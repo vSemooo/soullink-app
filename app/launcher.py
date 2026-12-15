@@ -244,6 +244,13 @@ class Handler(BaseHTTPRequestHandler):
                     runs.current(sl.DATA_DIR, dict(cfg, mode=mode, game=game))
                 key = _rom_key(game, mode, r)
                 self._json(dict(rombib.choices(game, key), key=key, nr=(r or {}).get("nr")))
+        elif self.path.startswith("/api/rnd"):
+            import randomizer
+            from urllib.parse import urlparse, parse_qs
+            game = parse_qs(urlparse(self.path).query).get("game", [""])[0]
+            if game not in sl.GAMEDATAS:
+                return self._json({"error": "Spiel fehlt"})
+            self._json(randomizer.status(game))
         elif self.path.startswith("/api/emu_status"):
             import emulatoren
             self._json(emulatoren.status())
@@ -325,6 +332,36 @@ class Handler(BaseHTTPRequestHandler):
                 if g not in sl.GAMEDATAS:
                     return self._json({"error": "Unbekanntes Spiel."})
                 rombib.set_original(g, str(body.get("path") or ""))
+                return self._json({"ok": True})
+            return self._json({"error": "nicht gefunden"}, 404)
+        if self.path.startswith("/api/rnd_"):
+            import emulatoren
+            import randomizer
+            game = body.get("game")
+            if self.path == "/api/rnd_jar":
+                p = emulatoren.pick_file("datei", types=("Randomizer ZX (*.jar)", "*.jar"))
+                if p:
+                    randomizer.set_jar(p)
+                    log(f"Randomizer gewählt: {p}")
+                return self._json({"ok": True, "path": p})
+            if game not in sl.GAMEDATAS:
+                return self._json({"error": "Unbekanntes Spiel."})
+            if self.path == "/api/rnd_rnqs":
+                p = emulatoren.pick_file("datei", types=("Randomizer-Einstellungen (*.rnqs)", "*.rnqs"),
+                                         start=os.path.dirname(randomizer.find_jar() or "") or None)
+                if not p:
+                    return self._json({"ok": True})
+                try:
+                    randomizer.load_rnqs_file(game, p)
+                except Exception as e:
+                    return self._json({"error": f"Einstellungen nicht geladen: {e}"})
+                log(f"Randomizer-Einstellungen für {sl.GAMEDATAS[game]['title']}: {os.path.basename(p)}")
+                return self._json({"ok": True})
+            if self.path == "/api/rnd_gen":
+                err = randomizer.generate(game, body.get("n") or 1)
+                return self._json({"error": err} if err else {"ok": True})
+            if self.path == "/api/rnd_stop":
+                randomizer.stop(game)
                 return self._json({"ok": True})
             return self._json({"error": "nicht gefunden"}, 404)
         if self.path.startswith("/api/emu_"):

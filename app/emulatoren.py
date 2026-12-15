@@ -399,9 +399,12 @@ def launch(game, rom=""):
 
 # ---------------------------------------------------------------- Datei-Auswahl (echter Windows-Dialog)
 
-def pick_file(kind, con=None):
-    """Öffnet einen Datei-Dialog und gibt den Pfad zurück ('' bei Abbruch). kind: 'emu' oder 'rom'."""
-    if kind == "emu":
+def pick_file(kind, con=None, types=None, start=None):
+    """Öffnet einen Datei-Dialog und gibt den Pfad zurück ('' bei Abbruch). kind: 'emu', 'rom' oder 'datei'
+    (dann types=(Beschreibung, "*.ext"))."""
+    if kind == "datei":
+        start = start or os.path.join(os.path.expanduser("~"), "Downloads")
+    elif kind == "emu":
         types = (f"{EMUS[con]['name']} (*.exe)", "*.exe")
         start = os.environ.get("ProgramFiles") or ""
     else:

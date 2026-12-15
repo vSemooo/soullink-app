@@ -91,7 +91,7 @@ if __name__ == "__main__":
 
 # Nur für PyInstaller: alles Nötige mit in die EXE (Notfall-Version, falls nie ein Download geklappt hat).
 if False:  # noqa
-    import soullink, launcher, updater, memreader, romdata, runs, rules, b2_mem, platin_mem, hgss_mem, gba_mem, mgba_client, pkm3, pkm4, pkm5, pkm6, xy_mem, azahar, diagnose, diagnose_citra, emulatoren, rombib  # noqa
+    import soullink, launcher, updater, memreader, romdata, runs, rules, b2_mem, platin_mem, hgss_mem, gba_mem, mgba_client, pkm3, pkm4, pkm5, pkm6, xy_mem, azahar, diagnose, diagnose_citra, emulatoren, rombib, randomizer  # noqa
     import py7zr, tkinter, tkinter.filedialog  # noqa
     import encodings.idna, encodings.punycode, stringprep, unicodedata  # noqa
     import webview  # noqa
