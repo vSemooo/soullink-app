@@ -465,6 +465,15 @@ class EventTracker:
                 new_battle = getattr(r, "NEW_BATTLE_ON_ENEMY_CHANGE", False)
                 info = {"enemy": None, "player": None, "result": 0}   # Speicher wurde überschrieben
             b = self.battle
+            if b.get("announced") and b.get("wild") and b.get("label") is None and b.get("map") is None \
+                    and info.get("label") is not None and not b.get("late_label"):
+                # 3DS: der Kampf-Ort steht manchmal erst ein paar Bilder nach Kampfbeginn im Speicher ->
+                # Gebiet nachreichen, damit nicht nach dem Gebiet „von Hand“ gefragt wird
+                b["label"], b["late_label"] = info["label"], True
+                self.emit({"kind": "begegnung_start", "map": b["map"], "label": b["label"], "mons": b["enemy"],
+                           "safari": False, "roamer": b.get("roamer"), "roamer_slot": b.get("roamer_slot"),
+                           "static": b.get("static", False), "honey": False, "partner": False,
+                           "balls": r.has_balls() if hasattr(r, "has_balls") else None})
             if not b["announced"] and info["enemy"]:
                 b["announced"] = True
                 b["type"], b["map"], b["label"] = info["type"], info["map"], info["label"]

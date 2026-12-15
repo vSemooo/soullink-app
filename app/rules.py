@@ -473,7 +473,10 @@ class Run:
 
         if k == "status":
             if "battle" in ev and not ev.get("battle"):
-                p["pending_enc"] = None      # Kampf vorbei, ohne dass ein Gebiet gewählt wurde
+                pe = p.get("pending_enc")
+                if pe:                       # Kampf vorbei, ohne dass ein Gebiet gewählt wurde: Gegner merken,
+                    p["unplaced"] = {"pids": [m.get("pid") for m in pe.get("mons") or []], "t": time.time()}
+                p["pending_enc"] = None      # damit ein Fang daraus nicht als Geschenk zählt
             if "battle" in ev and not ev.get("battle") and p.get("enc_now") and time.time() - p["enc_now"]["t"] > 15:
                 p["enc_now"] = None      # Kampf längst vorbei (z. B. Tracker neu gestartet)
             if ev.get("badges") is not None:
@@ -584,6 +587,8 @@ class Run:
                     return {}
                 ev["label"] = p["here"]
                 ev["from_here"] = True
+            elif k == "begegnung_start":
+                p["pending_enc"] = None       # Gebiet doch noch erkannt (nachgereicht) – nicht mehr fragen
             ev["label"] = self.enc_label(ev)
 
         if k == "begegnung_start":
@@ -763,6 +768,11 @@ class Run:
             if not mon.get("met"):
                 lab = self.label_for_map(ev.get("map"))
                 mon = dict(mon, met=lab if lab is not None and lab < STATIC_BASE else 0)
+            up = p.get("unplaced") or {}
+            if mon["pid"] in (up.get("pids") or []) and time.time() - up.get("t", 0) < 300:
+                p["unplaced"] = None         # aus einem wilden Kampf ohne erkanntes Gebiet: Fangort zählt
+                self.auto_assign(slot, [mon])
+                return {}
             self.auto_assign(slot, [mon], gift=True)     # ohne Wildkampf bekommen = Geschenk (eigenes Gebiet)
             return {}
         return {}
