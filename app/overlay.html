@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>SoulLink Overlay</title>
+<style>
+:root{--bg:rgba(14,17,27,.86);--line:rgba(255,255,255,.08);--txt:#eef1f8;--mut:#9aa3bb;--gold:#f1c24b;--ok:#3ad07a;--bad:#ff5d6c;--shiny:#ffd84d}
+*{box-sizing:border-box}html,body{margin:0;background:transparent;color:var(--txt);font:600 15px/1.25 "Segoe UI",Inter,system-ui,sans-serif;overflow:hidden}
+.box{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:inline-block;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.ttl{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin:0 0 6px 2px;display:flex;gap:8px;align-items:center}
+.ttl b{color:var(--txt)}
+img.sp{image-rendering:pixelated;width:52px;height:52px;object-fit:contain;flex:none}
+img.sm{width:36px;height:36px;image-rendering:pixelated;object-fit:contain}
+/* Team */
+.team{display:flex;gap:8px}.team.v{flex-direction:column}
+.mon{width:150px;border-radius:10px;background:rgba(255,255,255,.04);padding:6px 7px;position:relative}
+.team.v .mon{width:230px}
+.mon .top{display:flex;align-items:center;gap:4px}
+.mon .nm{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mon .lv{font-size:11px;color:var(--mut)}
+.hp{height:5px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:3px}
+.hp i{display:block;height:100%;background:var(--ok);transition:width .4s}
+.hp i.y{background:#f5c542}.hp i.r{background:var(--bad)}
+.mon.dead{opacity:.45;filter:grayscale(1)}
+.link{display:flex;align-items:center;gap:4px;margin-top:5px;padding-top:5px;border-top:1px dashed var(--line);font-size:11.5px;color:var(--mut)}
+.link .ch{color:#ff8fb1;font-size:12px}
+.link.dead{color:var(--bad)}
+/* Begegnung */
+#enc{transition:opacity .35s,transform .35s}#enc.hide{opacity:0;transform:translateY(10px)}
+.enc{padding-left:10px;display:flex;align-items:center;gap:12px;min-width:330px;border-left:5px solid var(--mut)}
+.enc.ok{border-left-color:var(--ok)}.enc.wa{border-left-color:var(--gold)}.enc.wa .v{color:var(--gold)}.enc.no{border-left-color:var(--bad)}.enc.sh{border-left-color:var(--shiny)}
+.enc .v{font-size:19px}.enc.ok .v{color:var(--ok)}.enc.no .v{color:var(--bad)}.enc.sh .v{color:var(--shiny)}
+.enc .s{font-size:13px;color:var(--mut);margin-top:2px}
+/* Zähler */
+.stats{display:flex;gap:16px;align-items:stretch}
+.st{display:flex;flex-direction:column;align-items:center;min-width:58px}
+.st b{font-size:24px;line-height:1.1}.st span{font-size:10.5px;color:var(--mut);letter-spacing:.08em;text-transform:uppercase}
+.st b.d{color:var(--bad)}.st b.g{color:var(--gold)}
+.sep{width:1px;background:var(--line)}
+.badges{display:flex;gap:3px;align-items:center}.badges img{width:22px;height:22px;object-fit:contain}.badges img.off{filter:grayscale(1) brightness(.4);opacity:.6}
+/* Friedhof */
+.grave{display:flex;flex-wrap:wrap;gap:6px;max-width:560px}
+.gp{display:flex;align-items:center;gap:2px;background:rgba(255,93,108,.08);border:1px solid rgba(255,93,108,.18);border-radius:9px;padding:2px 6px 2px 2px;font-size:11px;color:var(--mut)}
+.gp img{filter:grayscale(1);opacity:.75}
+.empty{color:var(--mut);font-size:12px;padding:4px}
+/* Ereignisse */
+#toasts{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.toast{animation:tin .35s ease-out;font-size:16px;max-width:520px;border-left:5px solid var(--gold);padding-left:10px;display:flex;flex-direction:column;gap:2px}
+.toast.k{border-left-color:var(--bad)}.toast.s{border-left-color:var(--shiny)}.toast.c{border-left-color:var(--ok)}
+.toast.out{animation:tout .4s ease-in forwards}
+@keyframes tin{from{opacity:0;transform:translateX(-24px)}to{opacity:1;transform:none}}
+@keyframes tout{to{opacity:0;transform:translateX(-24px)}}
+.who{color:var(--mut);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+/* Stream-Layout-Bausteine */
+.pk{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:6px;display:inline-block;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.pk .hd{text-align:center;font:800 15px/1 "Segoe UI",sans-serif;letter-spacing:.12em;color:#ffe9a8;padding:7px 0 6px;text-shadow:0 2px 0 #0006}
+.pk .hd s{text-decoration:none;color:#9fb6ff}
+.pk .grid{display:grid;grid-template-columns:repeat(2,78px);gap:4px}
+.pk .c{height:78px;border-radius:6px;display:flex;align-items:center;justify-content:center;position:relative;background:rgba(255,255,255,.07)}
+.pk .c img{width:72px;height:72px;image-rendering:pixelated;object-fit:contain}
+.pk .c.dead img{filter:grayscale(1);opacity:.45}.pk .c.dead::after{content:"✝";position:absolute;right:4px;bottom:0;color:#c0392b;font-size:16px}
+.pk .c.none{background:rgba(255,255,255,.03)}
+.pk .c i{position:absolute;left:3px;bottom:2px;font:700 10px/1 sans-serif;color:#1c2a4d;font-style:normal;background:#fff9;border-radius:3px;padding:1px 3px}
+.tomb{display:inline-flex;align-items:center;gap:12px;background:#f7f4ea;color:#151515;border:3px solid #2b2b2b;border-radius:12px;padding:6px 16px 6px 10px;font:800 30px/1 "Segoe UI",sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.tomb svg{width:30px;height:34px}.tomb.r{flex-direction:row-reverse;padding:6px 10px 6px 16px}
+.obar{display:inline-flex;gap:14px;align-items:center;background:rgba(20,20,28,.55);border-radius:40px;padding:10px 26px}
+.obar img{width:52px;height:52px;object-fit:contain;filter:drop-shadow(0 2px 3px #0008)}.obar img.off{filter:grayscale(1) brightness(.35);opacity:.7}
+.info{display:inline-flex;flex-direction:column;align-items:center;background:rgba(122,104,58,.78);border-radius:14px;padding:10px 34px;color:#fff8e2;font:700 27px/1.1 "Segoe UI",sans-serif;letter-spacing:.04em;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+.info .l{font-size:24px;opacity:.95}.info hr{width:110px;border:0;border-top:2px dashed rgba(255,248,226,.45);margin:8px 0}
+.info .over{color:#ffb3a8}
+</style></head><body><div id="root"></div>
+<script>
+const Q=new URLSearchParams(location.search);
+const PART=Q.get('part')||'team',ME=(Q.get('me')||'').toLowerCase(),VERT=Q.get('layout')==='vertical',BOX=Q.get('box')!=='0';
+let G={species:[]},S=null;const START=Date.now()/1000;
+const SPR={platin:'versions/generation-iv/platinum/',b2:'versions/generation-v/black-white/'};
+const sprite=sp=>`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${SPR[G.game]||''}${sp}.png`;
+const img=(sp,c='sp')=>sp>0?`<img class="${c}" alt="" src="${sprite(sp)}" onerror="this.style.visibility='hidden'">`:'';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const spName=sp=>G.species[sp]||('#'+sp);
+const KALOS=[43,44,45,46,47,48,49,50],HOENN=[17,18,19,20,21,22,23,24];
+const KANTO=[1,2,3,4,5,6,7,8];const JOHTO_KANTO=[9,10,11,12,13,14,15,16,1,2,3,4,5,6,7,8];
+const BADGE_SET={platin:[25,26,27,28,29,30,31,32],b2:[34,35,36,37,38,39,41,42],x:KALOS,y:KALOS,or:HOENN,as:HOENN,e:HOENN,fr:KANTO,lg:KANTO,hg:JOHTO_KANTO,ss:JOHTO_KANTO};
+const bimg=i=>`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/badges/${i}.png`;
+const wrap=(t,h)=>BOX?`<div class="box">${t?`<div class="ttl">${t}</div>`:''}${h}</div>`:h;
+
+function meSlot(){const ks=Object.keys(S.players);return ks.find(k=>(S.players[k].name||'').toLowerCase()===ME)||ks[0]}
+function other(k){return S.solo?null:(k==='p1'?'p2':'p1')}
+function hpBar(h,m){if(m==null||!m)return '';const f=Math.max(0,Math.min(1,h/m));return `<div class="hp"><i class="${f<.2?'r':f<.5?'y':''}" style="width:${f*100}%"></i></div>`}
+function findPid(slot,pid){for(const a of S.areas){const e=a[slot];if(e&&e.pid===pid)return a}return null}
+
+function renderTeam(){
+  const k=meSlot(),p=S.players[k],o=other(k),po=o&&S.players[o];
+  const oteam={};for(const m of (po&&po.team)||[])oteam[m.pid]=m;
+  const mons=(p.team||[]).filter(m=>!m.is_egg);
+  const cells=mons.map(m=>{
+    const a=findPid(k,m.pid),e=a&&a[k],pe=a&&o?a[o]:null,dead=(e&&e.dead)||m.hp===0;
+    let link='';
+    if(o){if(pe){const pm=oteam[pe.pid];const pd=pe.dead;
+        link=`<div class="link${pd?' dead':''}"><span class="ch">⛓</span>${img(pe.species,'sm')}<div style="flex:1;min-width:0"><div class="nm" style="font-size:11.5px">${esc(pe.nick||pe.name)}${pd?' ✝':''}</div>${pm?hpBar(pm.hp,pm.maxhp):''}</div></div>`}
+      else link=`<div class="link"><span class="ch">⛓</span><span>${a?'kein Partner':'nicht verknüpft'}</span></div>`}
+    return `<div class="mon${dead?' dead':''}"><div class="top">${img(m.species)}<div style="min-width:0"><div class="nm">${esc(m.nick||spName(m.species))}</div><div class="lv">Lv. ${m.level??'?'}${m.hp!=null?` · ${m.hp}/${m.maxhp}`:''}</div></div></div>${hpBar(m.hp,m.maxhp)}${link}</div>`});
+  const t=`<b>${esc(p.name)}</b>${o&&po?` <span>⛓ ${esc(po.name)}</span>`:''}`;
+  return wrap(t,cells.length?`<div class="team${VERT?' v':''}">${cells.join('')}</div>`:'<div class="empty">Noch kein Pokémon im Team</div>')}
+
+let encShown=0;
+function renderEnc(){
+  const k=meSlot(),p=S.players[k],e=p.enc_now;
+  const live=e&&(S.now-e.t<30||(p.battle&&p.battle.t<=e.t+1));
+  if(!live)return `<div id="enc" class="hide"></div>`;
+  const cls={ja:'ok',shiny:'sh',nein:'no',dupe:'no',sinnlos:'wa'}[e.kind]||'';
+  return `<div id="enc">${wrap('',`<div class="enc ${cls}">${img(e.species)}<div><div class="v">${{ok:'✓ ',no:'✗ ',sh:'✨ ',wa:'⚠ '}[cls]||''}${esc(e.text)}</div><div class="s">${esc(e.name)} Lv. ${e.level??'?'} · ${esc(e.area)}${e.tip?' — '+esc(e.tip):''}</div></div></div>`)}</div>`}
+
+function renderStats(){
+  const k=meSlot(),p=S.players[k],cap=p.cap||{},o=other(k);
+  const bs=BADGE_SET[G.game]||[],n=cap.badges??p.badges??0;
+  const deaths=o?(p.deaths||0)+(S.players[o]?.deaths||0):(p.deaths||0);
+  const caught=S.counts.verbunden||0;
+  return wrap('',`<div class="stats">
+    <div class="st"><div class="badges">${bs.map((b,i)=>`<img class="${i<n?'':'off'}" src="${bimg(b)}" onerror="this.style.display='none'">`).join('')}</div><span style="margin-top:4px">Orden ${n}/8</span></div><div class="sep"></div>
+    <div class="st"><b class="g">${cap.cap!=null?cap.rest+"/"+cap.cap:"–"}</b><span>Level-Cap</span></div><div class="sep"></div>
+    <div class="st"><b>${caught}</b><span>${S.solo?'Gefangen':'Links'}</span></div><div class="sep"></div>
+    <div class="st"><b class="d">${deaths}</b><span>Tode</span></div></div>`)}
+
+function renderGrave(){
+  const k=meSlot(),o=other(k),out=[];
+  for(const a of S.areas){const e=a[k],pe=o?a[o]:null;
+    if((e&&e.dead)||(pe&&pe.dead))out.push({t:Math.max(e?.t||0,pe?.t||0),h:`<div class="gp" title="${esc(a.name)}">${e?img(e.species,'sm'):''}${pe?img(pe.species,'sm'):''}<span>${esc((e&&(e.nick||e.name))||'')}${pe?' & '+esc(pe.nick||pe.name):''}</span></div>`})}
+  const lim=+(Q.get('max')||16);out.sort((x,y)=>y.t-x.t);
+  return wrap(`✝ Friedhof <b>${out.length}</b>`,out.length?`<div class="grave">${out.slice(0,lim).map(x=>x.h).join('')}</div>`:'<div class="empty">Noch niemand gefallen</div>')}
+
+
+/* ---------- Stream-Layout-Bausteine ---------- */
+function renderLinks(){
+  const k=meSlot(),o=other(k),p=S.players[k],po=o&&S.players[o];
+  const rows=[];const used=new Set();
+  for(const m of (p.team||[]).filter(m=>!m.is_egg)){const a=findPid(k,m.pid);if(a)used.add(a.name);
+    rows.push([{sp:m.species,dead:(a&&a[k]&&a[k].dead)||m.hp===0},a&&o&&a[o]?{sp:a[o].species,dead:a[o].dead}:null])}
+  if(Q.get('fill')!=='0')while(rows.length<6)rows.push([null,null]);
+  const cell=c=>c?`<div class="c${c.dead?' dead':''}">${img(c.sp)}</div>`:'<div class="c none"></div>';
+  const single=!o;
+  return `<div class="pk"><div class="grid" style="${single?'grid-template-columns:78px':''}">${rows.map(([a,b])=>cell(a)+(single?'':cell(b))).join('')}</div></div>`}
+const TOMB=`<svg viewBox="0 0 30 34"><path d="M4 34V12a11 11 0 0 1 22 0v22z" fill="#151515"/><rect x="13.2" y="7" width="3.6" height="17" fill="#f7f4ea"/><rect x="9" y="11" width="12" height="3.6" fill="#f7f4ea"/><rect x="0" y="31" width="30" height="3" fill="#151515"/></svg>`;
+function renderTode(){
+  const s=Q.get('slot');const k=s==='partner'?other(meSlot()):(s||meSlot());const p=S.players[k]||{};
+  return `<div class="tomb${Q.get('align')==='right'?' r':''}">${TOMB}<span>${p.deaths||0}</span></div>`}
+function renderOrdenBar(){
+  const k=meSlot(),p=S.players[k],n=(p.cap&&p.cap.badges)??p.badges??0;const bs=BADGE_SET[G.game]||[];
+  const rest=Q.get('mode')==='rest';
+  const list=bs.map((b,i)=>({b,got:i<n})).filter(x=>!rest||!x.got);
+  return `<div class="obar">${list.map(x=>`<img class="${x.got?'':'off'}" src="${bimg(x.b)}" onerror="this.style.display='none'">`).join('')||'<span style="color:#fff;font-size:18px">Alle Orden!</span>'}</div>`}
+let RUNS=null;
+function renderInfo(){
+  const k=meSlot(),p=S.players[k],cap=p.cap||{};
+  const lv=(p.team||[]).filter(m=>!m.is_egg).map(m=>m.level||0);
+  const srt=[...lv].sort((a,b)=>b-a);const capBad=cap.cap!=null&&(srt[0]>cap.cap||srt.slice(1).some(l=>l>cap.rest));
+  const cur=RUNS&&RUNS.current||{};const best=Math.max(cur.orden||0,...((RUNS&&RUNS.archived)||[]).map(r=>r.orden||0));
+  return `<div class="info"><div class="l">CAP</div><div class="${capBad?'over':''}">${cap.rest??'–'}/${cap.cap??'–'}</div><hr><div class="l">RUN</div><div>${cur.nr??'–'}</div><hr><div class="l">BEST</div><div>${best}</div></div>`}
+async function loadRuns(){try{RUNS=await (await fetch('/api/runs',{cache:'no-store'})).json()}catch(e){}}
+/* Ereignisse: neue Protokollzeilen als Einblendung */
+const TOAST_RE=[[/💀|gefallen|stirbt|Game Over/i,'k'],[/✨|Shiny/i,'s'],[/gefangen! 🎉|Orden erkannt|Challenge|Fang-Tutorial erkannt/i,'c']];
+let seen=new Set(),toastInit=false;
+function pumpToasts(){
+  const box=document.getElementById('toasts');if(!box)return;
+  for(const l of S.log){const id=l.t+'|'+l.text;if(seen.has(id))continue;seen.add(id);
+    if(!toastInit||l.t<START-5)continue;
+    const m=TOAST_RE.find(([re])=>re.test(l.text));if(!m)continue;
+    if(Q.get('only')==='me'&&l.slot&&l.slot!==meSlot())continue;
+    const d=document.createElement('div');const nm=S.players[l.slot]?.name;
+    d.innerHTML=wrap('',`<div class="toast ${m[1]}">${nm&&!S.solo?`<span class="who">${esc(nm)}</span>`:''}${esc(l.text)}</div>`);
+    const el=d.firstElementChild;box.appendChild(el);
+    setTimeout(()=>{(el.querySelector('.toast')||el).classList.add('out');setTimeout(()=>el.remove(),450)},+(Q.get('sec')||8)*1000);
+    while(box.children.length>4)box.firstElementChild.remove()}
+  toastInit=true}
+
+function render(){if(!S)return;const R=document.getElementById('root');
+  if(PART==='events'){if(!document.getElementById('toasts'))R.innerHTML='<div id="toasts"></div>';pumpToasts();return}
+  R.innerHTML=({team:renderTeam,enc:renderEnc,stats:renderStats,grave:renderGrave,links:renderLinks,tode:renderTode,orden:renderOrdenBar,info:renderInfo}[PART]||renderTeam)()}
+async function loadG(){try{G=await (await fetch('/api/gamedata')).json()}catch(e){}}
+async function tick(){try{S=await (await fetch('/api/state',{cache:'no-store'})).json();render()}catch(e){}}
+loadG().then(tick);setInterval(tick,1000);if(PART==='info'){loadRuns();setInterval(loadRuns,15000)}
+</script></body></html>

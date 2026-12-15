@@ -1,0 +1,13 @@
+Eigene Cover-Bilder für die Spielauswahl im Startfenster.
+
+Dateiname = Spielname, z. B.:
+  Smaragd.png  Feuerrot.png  Blattgrün.png
+  Platin.png  HeartGold.png  SoulSilver.png
+  Schwarz 2.png
+  X.png  Y.png  Omega Rubin.png  Alpha Saphir.png
+  Ultra Sonne.png  Ultra Mond.png
+Erlaubt: .png, .webp, .jpg (am besten mit durchsichtigem Hintergrund).
+Fehlt ein Bild, zeigt das Startfenster stattdessen das Legendäre vom Cover (aus PokeAPI).
+
+Konsolen-Logos (optional), gleiches Prinzip:
+  Game Boy Advance.png  Nintendo DS.png  Nintendo 3DS.png

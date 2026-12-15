@@ -1,0 +1,410 @@
+"""Startfenster für den Soul-Link-Tracker (Version 2): Konsole → Spiel → Spielweise."""
+import json
+import os
+import socket
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import runs
+import soullink as sl
+
+LOGS = []
+STATE = {"session": None, "error": "", "rom_info": ""}
+
+
+def log(msg):
+    line = time.strftime("%H:%M:%S ") + str(msg)
+    print(line)
+    LOGS.append(line)
+    del LOGS[:-200]
+
+
+def local_ips():
+    ips = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.add(info[4][0])
+    except OSError:
+        pass
+    return sorted(ip for ip in ips if not ip.startswith("127."))
+
+
+def start_session(cfg):
+    if STATE["session"]:
+        return "Tracker läuft bereits."
+    try:
+        STATE["session"] = sl.Session(cfg, log=log).start()
+        STATE["error"] = ""
+        log("Tracker gestartet.")
+        return ""
+    except Exception as e:
+        STATE["error"] = str(e)
+        log(f"Fehler: {e}")
+        return str(e)
+
+
+_EMU_CACHE = {"t": 0, "v": {}}
+
+
+_PROBES = {}
+
+
+def _probe_3ds():
+    from azahar import AzaharRPC, TITLES
+    rpc = AzaharRPC(timeout=0.25)
+    rpc.connect()
+    return {"running": True, "game": TITLES.get(rpc.title)}
+
+
+def _probe_gba():
+    from mgba_client import MGBAClient
+    cli = MGBAClient(timeout=0.25)
+    code = cli.connect()
+    cli.close()
+    return {"running": True, "game": sl.GBA_CODES.get(code[:3])}
+
+
+def _bg_probe(key, fn):
+    """Emulator im Hintergrund abfragen und das letzte Ergebnis liefern – Verbindungsversuche können unter
+    Windows bis zu 2 s dauern, das darf das Startfenster nicht aufhalten."""
+    import threading
+    st = _PROBES.setdefault(key, {"busy": False, "t": 0.0, "v": {"running": False}})
+    if not st["busy"] and time.time() - st["t"] > 3:
+        st["busy"] = True
+
+        def work():
+            try:
+                v = fn()
+            except Exception:
+                v = {"running": False}
+            st.update(busy=False, t=time.time(), v=v)
+        threading.Thread(target=work, daemon=True).start()
+    return st["v"]
+
+
+_DS_GAME = {}      # Prozess-ID -> erkanntes DS-Spiel (Suche läuft im Hintergrund, dauert ein paar Sekunden)
+
+
+def _ds_game(pid):
+    """Welches DS-Spiel läuft in melonDS? Erst nach der Hintergrund-Suche bekannt; danach alle 30 s neu prüfen."""
+    import threading
+    st = _DS_GAME.get(pid)
+    if st and (st["busy"] or time.time() - st["t"] < 30):
+        return st["game"]
+
+    def work():
+        game = None
+        try:
+            import memreader
+            m = memreader.NDSMemory(pid)
+            if m.locate(log=lambda *a: None):
+                game = m.game
+        except Exception:
+            pass
+        _DS_GAME[pid] = {"busy": False, "t": time.time(), "game": game}
+
+    _DS_GAME[pid] = {"busy": True, "t": time.time(), "game": (st or {}).get("game")}
+    threading.Thread(target=work, daemon=True).start()
+    return _DS_GAME[pid]["game"]
+
+
+def detect_emus():
+    """Welche Emulatoren laufen gerade (für das Startfenster)? Höchstens alle 2 s neu prüfen."""
+    if time.time() - _EMU_CACHE["t"] < 2:
+        return _EMU_CACHE["v"]
+    out = {"ds": {"running": False}, "3ds": {"running": False}, "gba": {"running": False}}
+    try:
+        import memreader
+        pids = memreader.find_emulator_pids(None)
+        out["ds"]["running"] = bool(pids)
+        if pids:
+            out["ds"]["game"] = _ds_game(pids[0][0])
+    except Exception:
+        pass
+    out["3ds"] = _bg_probe("3ds", _probe_3ds)
+    out["gba"] = _bg_probe("gba", _probe_gba)
+    _EMU_CACHE.update(t=time.time(), v=out)
+    return out
+
+
+def public_settings(cfg):
+    return {k: cfg.get(k, "") for k in ("mode", "name", "code", "host", "port", "rom_name", "autostart", "values", "game")}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, obj, status=200):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            pass                       # Seite wurde inzwischen geschlossen/neu geladen – egal
+
+    def do_GET(self):
+        if self.path.split("?")[0] in ("/", "/index.html"):   # auch /?stop=1 vom Zurück-Knopf
+            page = open(os.path.join(sl.HERE, "setup.html"), "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+        elif self.path.startswith("/covers/"):
+            # eigene Cover-Bilder aus programm2/covers (nur Bilddateien, keine Unterordner)
+            from urllib.parse import unquote
+            name = os.path.basename(unquote(self.path.split("?")[0][len("/covers/"):]))
+            ext = os.path.splitext(name)[1].lower()
+            path = os.path.join(sl.HERE, "covers", name)
+            types = {".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+            if ext in types and os.path.isfile(path):
+                data = open(path, "rb").read()
+                self.send_response(200)
+                self.send_header("Content-Type", types[ext])
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "max-age=300")
+                self.end_headers()
+                self.wfile.write(data)
+            else:
+                self.send_error(404)
+        elif self.path.startswith("/api/covers"):
+            d = os.path.join(sl.HERE, "covers")
+            self._json(sorted(f for f in (os.listdir(d) if os.path.isdir(d) else [])
+                              if os.path.splitext(f)[1].lower() in (".png", ".webp", ".jpg", ".jpeg")))
+        elif self.path.startswith("/api/update"):
+            import updater
+            st = updater.status(sl.HERE)
+            body = json.dumps(st, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")       # auch die Tracker-Oberfläche fragt hier
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                pass
+        elif self.path.startswith("/api/emus"):
+            self._json(detect_emus())
+        elif self.path.startswith("/api/state"):
+            s = STATE["session"]
+            from urllib.parse import urlparse, parse_qs
+            q = parse_qs(urlparse(self.path).query)
+            want = q.get("mode", [""])[0]
+            wantg = q.get("game", [""])[0]
+            try:
+                cfg_now = dict(sl.load_settings(), **({"mode": want} if want else {}), **({"game": wantg} if wantg else {}))
+                if s and s.store:
+                    with s.store.lock:
+                        runs.ensure_numbers(sl.DATA_DIR, s.store.run.s)
+                else:
+                    runs.ensure_numbers(sl.DATA_DIR, None, runs.run_path(sl.DATA_DIR, cfg_now))
+            except Exception:
+                pass
+            self._json({
+                "settings": public_settings(sl.load_settings()),
+                "running": bool(s), "mode": s.mode if s else None,
+                "ui_url": s.ui_url if s else None,
+                "link": s.link if s else "", "link_ok": s.link_ok if s else False,
+                "game": s.game if s else "", "game_ok": bool(s and s.game.startswith("verbunden")),
+                "run": runs.summary(s.store.run.s) if s and s.store else
+                runs.current(sl.DATA_DIR, dict(sl.load_settings(), **({"mode": want} if want else {}),
+                                              **({"game": wantg} if wantg else {}))),
+                "solo": (s.mode if s else (want or sl.load_settings().get("mode"))) == "solo",
+                "runs": runs.list_archived(sl.DATA_DIR, (s.cfg.get("game") if s else None) or wantg
+                                           or sl.load_settings().get("game")),
+                "error": STATE["error"], "logs": LOGS[-40:], "ips": local_ips(),
+            })
+        else:
+            self._json({"error": "nicht gefunden"}, 404)
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        if self.path.startswith("/api/restart"):
+            import updater
+            if not updater.status(sl.HERE).get("frozen"):
+                return self._json({"error": "Neustart geht nur in der installierten App."})
+            updater.restart()
+            return self._json({"ok": True})
+        if self.path.startswith("/api/rom"):
+            data = self.rfile.read(n)
+            try:
+                from romdata import read_rom_bytes
+                rd = read_rom_bytes(data)
+                code, types = rd["code"], rd["types"]
+            except ImportError:
+                return self._json({"error": "Zum Lesen der ROM fehlt das Paket ndspy (pip install ndspy)."})
+            except Exception as e:
+                return self._json({"error": f"ROM konnte nicht gelesen werden: {e}"})
+            from urllib.parse import unquote
+            name = unquote(self.headers.get("X-File-Name", "ROM"))[:120]
+            path = os.path.join(sl.DATA_DIR, "soullink_rom.json")
+            json.dump(rd, open(path, "w", encoding="utf-8"))
+            game = sl.GAME_OF_CODE.get(code[:3], "platin")
+            ref = sl.GAMEDATAS[game]
+            changed = sum(1 for a, b in zip(types, ref["types"]) if a != b)
+            cfg = sl.load_settings()
+            cfg.update({"rom_name": name, "rom": ""})
+            sl.save_settings(cfg)
+            log(f"ROM gelesen: {name} ({ref['title']}, {code}), {changed} Arten mit geänderten Typen.")
+            return self._json({"ok": True, "name": name, "code": code, "changed": changed})
+        try:
+            body = json.loads(self.rfile.read(min(n, 100000)) or b"{}")
+        except Exception:
+            return self._json({"error": "ungültige Anfrage"}, 400)
+        if self.path == "/api/start":
+            cfg = sl.load_settings()
+            if body.get("values") in ("original", "custom"):
+                cfg["values"] = body["values"]
+            if body.get("game") in sl.GAMEDATAS:
+                cfg["game"] = body["game"]
+            if cfg.get("game") not in sl.GAMEDATAS:
+                return self._json({"error": "Bitte das Spiel auswählen."})
+            for k in ("mode", "name", "code", "host", "autostart"):
+                if k in body:
+                    cfg[k] = body[k]
+            cfg["port"] = int(body.get("port") or cfg.get("port") or sl.DEFAULT_PORT)
+            if cfg.get("mode") not in ("host", "join", "solo"):
+                return self._json({"error": "Bitte auswählen: hosten, mitspielen oder allein spielen."})
+            if not (cfg.get("name") or "").strip():
+                return self._json({"error": "Bitte einen Namen eingeben."})
+            sl.save_settings(cfg)
+            err = start_session(cfg)
+            return self._json({"error": err} if err else {"ok": True})
+        if self.path in ("/api/new_run", "/api/restore_run"):
+            s = STATE["session"]
+            if s and s.mode == "join":
+                return self._json({"error": "Den Run verwaltet der Host – bitte bei ihm anlegen."})
+            store = s.store if s else None
+            cfg = sl.load_settings()
+            if s:
+                cfg["mode"] = s.mode
+                cfg["game"] = s.cfg.get("game") or cfg.get("game")
+            else:
+                if body.get("mode") in ("host", "join", "solo"):
+                    cfg["mode"] = body["mode"]
+                if body.get("game") in sl.GAMEDATAS:
+                    cfg["game"] = body["game"]
+            try:
+                if self.path == "/api/new_run":
+                    fn = runs.new_run(sl.DATA_DIR, cfg, store)
+                    log("Neuer Run gestartet." + (f" Alter Run archiviert als {fn}." if fn else ""))
+                else:
+                    fn = runs.restore(sl.DATA_DIR, cfg, str(body.get("file", "")), store)
+                    log(f"Run wiederhergestellt: {fn}")
+            except Exception as e:
+                return self._json({"error": f"Ging nicht: {e}"})
+            return self._json({"ok": True})
+        if self.path == "/api/stop":
+            s = STATE["session"]
+            if s:
+                try:
+                    s.stop()
+                except Exception as e:
+                    log(f"Beenden: {e}")
+                STATE["session"] = None
+            return self._json({"ok": True})
+        if self.path == "/api/forget_rom":
+            cfg = sl.load_settings()
+            for k in ("types_file", "rom_name", "rom"):
+                cfg.pop(k, None)
+            sl.save_settings(cfg)
+            for fn in ("soullink_rom.json", "soullink_typen.json", "soullink_basiswerte.json"):
+                try:
+                    os.remove(os.path.join(sl.DATA_DIR, fn))
+                except OSError:
+                    pass
+            return self._json({"ok": True})
+        if self.path == "/api/quit":
+            self._json({"ok": True})
+            threading.Timer(0.3, lambda: os._exit(0)).start()
+            return
+        self._json({"error": "nicht gefunden"}, 404)
+
+
+def serve():
+    if getattr(sl, "_MOVED", None):
+        log("Ordner aufgeräumt – Runs und Einstellungen liegen jetzt im Ordner „daten“ (nach Spiel sortiert).")
+    """Startfenster-Server starten (im Hintergrund). Gibt die Adresse zurück oder None."""
+    srv = None
+    for port in range(8766, 8776):
+        try:
+            srv = sl.QuietServer(("127.0.0.1", port), Handler)
+            break
+        except OSError:
+            continue
+    if srv is None:
+        return None
+    url = f"http://localhost:{srv.server_address[1]}"
+    sl.LAUNCHER_URL = url          # damit der Zurück-Knopf der Oberfläche das Startfenster sicher findet
+    log(f"Startfenster: {url}")
+    cfg = sl.load_settings()
+    if cfg.get("autostart") and cfg.get("mode") and cfg.get("name") and cfg.get("game") in sl.GAMEDATAS:
+        log("Automatischer Start mit gespeicherten Einstellungen …")
+        start_session(cfg)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return url
+
+
+def open_webview(url):
+    """Eigenes Fenster mit pywebview. True, wenn es lief (und jetzt geschlossen wurde)."""
+    try:
+        import webview      # Windows: Edge WebView2
+        webview.create_window("SoulLink Tracker", url, width=1320, height=860, min_size=(900, 600),
+                              background_color="#0b0d14")
+        webview.start()     # blockiert, bis das Fenster zu ist
+        return True
+    except Exception as e:
+        log(f"Eigenes Fenster (pywebview) nicht verfügbar ({e.__class__.__name__}) – nehme Edge-App-Fenster.")
+        return False
+
+
+def open_app_window(url):
+    """Edge/Chrome im App-Modus: eigenes Fenster ohne Adressleiste. True, wenn es lief und geschlossen wurde."""
+    import shutil
+    import subprocess
+    cands = []
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+        if base:
+            cands += [os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe"),
+                      os.path.join(base, "Google", "Chrome", "Application", "chrome.exe")]
+    cands += [shutil.which("msedge") or "", shutil.which("chrome") or "", shutil.which("google-chrome") or ""]
+    exe = next((c for c in cands if c and os.path.isfile(c)), None)
+    if not exe:
+        return False
+    prof = os.path.join(sl.DATA_DIR, ".tracker_fenster")
+    try:
+        log("Öffne Tracker-Fenster …")
+        t0 = time.time()
+        subprocess.run([exe, f"--app={url}", f"--user-data-dir={prof}", "--window-size=1320,860",
+                        "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"])
+        return time.time() - t0 > 5      # sofort beendet = hat nicht geklappt
+    except Exception as e:
+        log(f"App-Fenster ging nicht ({e}) – öffne im Browser.")
+        return False
+
+
+def run():
+    url = serve()
+    if url is None:
+        print("Kein freier Port für das Startfenster gefunden.")
+        return
+    window = "--browser" not in sys.argv and "--kein-browser" not in sys.argv
+    if window and open_webview(url):
+        os._exit(0)
+    if window and open_app_window(url):
+        os._exit(0)
+    if "--kein-browser" not in sys.argv:
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    print("Dieses Fenster offen lassen, solange ihr spielt. Schließen beendet den Tracker.")
+    while True:
+        time.sleep(3600)

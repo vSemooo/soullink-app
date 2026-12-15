@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+bauen/ausgabe/
+app/.version
+app/daten/
+daten/

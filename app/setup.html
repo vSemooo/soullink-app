@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SoulLink Tracker – Start</title>
+<style>
+:root{--bg:#0b0d14;--card:#141826;--line:#20263a;--ink:#e7e9f2;--mute:#8a93ad;--red:#e2445c;--ok:#3ddc84;--okt:#5be39b;--warn:#f2c94c}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+[hidden]{display:none!important}
+.wrap{max-width:760px;margin:0 auto;padding:26px 28px 40px}
+.head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.head i{width:22px;height:22px;border-radius:50%;background:linear-gradient(var(--red) 50%,#fff 50%);box-shadow:0 0 0 1px #555}
+h1{font-size:22px}.lead{color:var(--mute);font-size:13px;margin-bottom:8px}
+.stage{display:grid;grid-template-rows:1fr;transition:grid-template-rows .4s ease,opacity .35s ease}
+.stage>div{overflow:hidden;min-height:0}
+.stage.closed{grid-template-rows:0fr;opacity:0;pointer-events:none}
+.step .done{color:#4cc38a;margin-left:6px;opacity:0;transition:opacity .3s}.step.ok .done{opacity:1}
+.step{font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:#7b84a0;margin:20px 0 8px;font-weight:600}
+.grid{display:grid;gap:10px}.c2{grid-template-columns:1fr 1fr}.c3{grid-template-columns:1fr 1fr 1fr}
+.opt{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;align-items:center;gap:12px;text-align:left;width:100%}
+.opt:hover{border-color:#34405f}
+.opt[aria-pressed=true]{border-color:var(--red);background:#1f1620;box-shadow:0 0 0 1px var(--red) inset}
+.opt b{font-size:15px;display:block}.opt small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
+.opt .ok{margin-left:auto;font-size:11px;color:var(--okt);white-space:nowrap}
+.opt .no{margin-left:auto;font-size:11px;color:var(--mute);white-space:nowrap}
+.ico{width:44px;height:34px;border-radius:6px;background:#2a3147;position:relative;flex:none}
+.ico.ds:before,.ico.ds:after{content:"";position:absolute;left:8px;right:8px;height:11px;background:#5b6584;border-radius:2px}
+.ico.ds:before{top:4px}.ico.ds:after{bottom:4px}
+.ico.gba{width:50px;height:28px;border-radius:12px}.ico.gba:before{content:"";position:absolute;left:15px;right:15px;top:6px;bottom:6px;background:#7a86aa;border-radius:2px}
+.ico.n3:before{content:"";position:absolute;left:5px;right:5px;top:4px;height:12px;background:#7a86aa;border-radius:2px}
+.ico.n3:after{content:"";position:absolute;left:10px;right:10px;bottom:4px;height:10px;background:#5b6584;border-radius:2px}
+.conlogo{width:88px;height:40px;object-fit:contain;flex:none}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media(max-width:820px){.tiles{grid-template-columns:repeat(3,1fr)}}@media(max-width:560px){.tiles{grid-template-columns:repeat(2,1fr)}}
+.tile{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;padding:0;text-align:left;cursor:pointer;color:inherit;font:inherit}
+.tile[aria-pressed="true"]{border-color:var(--accent,#e2475a);box-shadow:0 0 0 1px var(--accent,#e2475a)}
+.tile .art{height:104px;display:grid;place-items:center;background:radial-gradient(circle at 50% 60%,var(--c) 0,transparent 72%)}
+.tile .art img{max-height:92px;max-width:88%;filter:drop-shadow(0 4px 8px rgba(0,0,0,.45))}
+.tile .t{padding:8px 11px 10px}.tile .t b{display:block;font-size:13.5px}.tile .t small{color:var(--mute);font-size:11.5px}
+.tile .run{position:absolute;top:7px;right:7px;background:#1d3b2a;color:#5be08a;font-size:10.5px;font-weight:700;padding:3px 7px;border-radius:20px}
+.tiles .genhd{grid-column:1/-1}
+.rom{width:36px;height:36px;border-radius:8px;display:grid;place-items:center;font-weight:800;flex:none;font-size:13px}
+label{display:grid;gap:5px;font-size:12px;color:var(--mute)}
+input[type=text],input[type=password]{width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:14px}
+input:focus{outline:2px solid #3d4b78}
+.go{margin-top:22px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+.btn{background:#1a1f2e;border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-size:13px}
+.btn.pri{background:var(--red);border-color:var(--red);color:#fff;font-weight:700;padding:12px 26px;font-size:15px}
+.btn.pri:disabled{opacity:.5}
+.muted{color:var(--mute);font-size:12px;line-height:1.5}
+.err{background:#3a1a20;border:1px solid #6b2433;color:#ffb3bf;border-radius:10px;padding:10px 12px;margin-top:14px;font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.runrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #1e2333}
+.runrow:first-child{border-top:0}
+code{background:#1a1f2e;padding:2px 6px;border-radius:5px;margin-right:6px}
+details{margin-top:14px}summary{cursor:pointer;color:var(--mute);font-size:12px}
+pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overflow:auto;margin-top:8px}
+.check{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink)}
+.romline{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+@media(max-width:620px){.c2,.c3{grid-template-columns:1fr}}
+.genhd{grid-column:1/-1;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut,#8a93ad);margin:8px 0 -2px;padding-bottom:4px;border-bottom:1px solid rgba(255,255,255,.06)}
+.genhd:first-child{margin-top:0}
+.updline{margin:0 0 12px;padding:9px 12px;border-radius:9px;background:#2a2410;border:1px solid #5c4b14;color:#f2d27a;font-size:13px;display:flex;gap:10px;align-items:center}
+.updline button{margin-left:auto;background:#e6b545;color:#1a1400;border:0;border-radius:7px;padding:5px 11px;font-weight:700;cursor:pointer}
+.ver{color:var(--mute);font-size:11px;margin-left:8px;font-weight:500}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <div class="head"><i></i><h1>SoulLink Tracker</h1></div>
+ <div class="updline" id="updline" hidden></div>
+ <div class="lead" id="lead">Konsole und Spiel wählen. Der Emulator wird automatisch gefunden.</div>
+
+ <div id="form">
+  <div class="step" id="h1">1 · Konsole<span class="done">✓</span></div>
+  <div class="grid c2" id="consoles"></div>
+  <div class="stage closed" id="st2"><div>
+  <div class="step" id="h2">2 · Spiel<span class="done">✓</span></div>
+  <div class="tiles" id="games"></div>
+  <div class="romline" id="romline" hidden>
+   <span class="muted" id="romtxt">Randomizer hat Typen/Werte geändert?</span>
+   <button class="btn" id="rombtn" type="button">ROM einlesen</button><button class="btn" id="romforget" type="button" hidden>Vergessen</button>
+   <input type="file" id="romfile" accept=".nds" hidden>
+  </div>
+  </div></div>
+  <div class="stage closed" id="st3"><div>
+  <div class="step" id="h3">3 · Spielweise<span class="done">✓</span></div>
+  <div class="grid c3">
+   <button class="opt" type="button" data-mode="host"><div><b>Host</b><small>Partner verbindet sich</small></div></button>
+   <button class="opt" type="button" data-mode="join"><div><b>Beitreten</b><small>Zum Partner verbinden</small></div></button>
+   <button class="opt" type="button" data-mode="solo"><div><b>Solo</b><small>Normaler Nuzlocke</small></div></button>
+  </div>
+  <div class="grid c2" style="margin-top:10px">
+   <label>Dein Name<input type="text" id="name" maxlength="24" autocomplete="off"></label>
+   <label id="codebox">Raum-Code (beide gleich)<input type="password" id="code" autocomplete="off"></label>
+  </div>
+  <label id="hostbox" style="margin-top:10px" hidden>IP des Hosts (Hamachi/Radmin)<input type="text" id="host" autocomplete="off" placeholder="z. B. 25.12.34.56"></label>
+  <div class="muted" id="ipbox" style="margin-top:10px" hidden>Deine IP für den Partner: <span id="ips"></span></div>
+
+  </div></div>
+  <div class="stage closed" id="st4"><div>
+  <div class="step">4 · Run</div>
+  <div class="card" id="runcard"><span class="muted">Lädt …</span></div>
+
+  <div id="err" class="err" hidden></div>
+  <div class="go">
+   <label class="check"><input type="checkbox" id="auto"> Beim nächsten Mal direkt starten</label>
+   <button class="btn pri" id="start" type="button">Run starten</button>
+  </div>
+  </div></div>
+ </div>
+
+ <div id="running" hidden>
+  <div class="card" style="margin-top:20px"><b id="runtitle">Tracker läuft</b><div class="muted" id="runinfo" style="margin-top:6px"></div>
+   <div style="margin-top:12px;display:flex;gap:8px"><button class="btn pri" id="open" type="button">Tracker öffnen</button><button class="btn" id="quit" type="button">Beenden</button></div></div>
+ </div>
+ <details><summary>Protokoll</summary><pre id="log"></pre></details>
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CONSOLES=[['gba','Game Boy Advance','mGBA','ico gba'],['ds','Nintendo DS','melonDS','ico ds'],['3ds','Nintendo 3DS','Azahar','ico n3']];
+const GAMES={gba:[['e','Pokémon Smaragd','Hoenn · noch im Test','#2e8b57','Sm'],['fr','Pokémon Feuerrot','Kanto · noch im Test','#d2452f','Fr'],['lg','Pokémon Blattgrün','Kanto · noch im Test','#4f9a3c','Bg']],ds:[['platin','Pokémon Platin','Sinnoh','#6a6f86','Pt'],['hg','Pokémon HeartGold','Johto · noch im Test','#c9a227','HG'],['ss','Pokémon SoulSilver','Johto · noch im Test','#8f9aa8','SS'],['b2','Pokémon Schwarz 2','Einall','#2b2f3a','S2']],
+             '3ds':[['x','Pokémon X','Kalos','#2d5bd7','X'],['y','Pokémon Y','Kalos','#c8243b','Y'],
+                    ['or','Pokémon Omega Rubin','Hoenn','#b3262e','OR'],['as','Pokémon Alpha Saphir','Hoenn','#1f4fa8','AS'],
+                    ['us','Pokémon Ultra Sonne','Alola · noch im Test','#e0782a','US'],['um','Pokémon Ultra Mond','Alola · noch im Test','#5a3fb0','UM']]};
+let con=null,game=null,mode=null,built=false,EM={},romName='';
+const picked={con:false,game:false,mode:false};   // Schritt für Schritt: nächster Schritt erst nach Klick
+function stages(){const a=picked.con,b=a&&picked.game&&!!game,c=b&&picked.mode&&!!mode;
+  $('st2').classList.toggle('closed',!a);$('st3').classList.toggle('closed',!b);$('st4').classList.toggle('closed',!c);
+  $('h1').classList.toggle('ok',a);$('h2').classList.toggle('ok',b);$('h3').classList.toggle('ok',c)}
+function pressed(sel,attr,v){document.querySelectorAll(sel).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset[attr]===v)))}
+function renderConsoles(){
+  $('consoles').innerHTML=CONSOLES.map(([k,n,emu,ic])=>{const e=EM[k]||{};
+    const cf=coverFile(n);
+    return `<button class="opt" type="button" data-con="${k}" aria-pressed="${con===k}">${cf?`<img class="conlogo" src="/covers/${encodeURIComponent(cf)}" alt="">`:`<div class="${ic}"></div>`}<div><b>${n}</b><small>${emu}</small></div>${e.running?`<span class="ok">● ${emu} läuft</span>`:`<span class="no">${emu} nicht offen</span>`}</button>`}).join('')}
+const COVER_TITLE={e:'Smaragd',fr:'Feuerrot',lg:'Blattgrün',platin:'Platin',hg:'HeartGold',ss:'SoulSilver',b2:'Schwarz 2',x:'X',y:'Y',or:'Omega Rubin',as:'Alpha Saphir',us:'Ultra Sonne',um:'Ultra Mond'};
+const COVER_MON={e:384,fr:6,lg:3,platin:487,hg:250,ss:249,b2:10022,x:716,y:717,or:383,as:382,us:10155,um:10156};   // Legendäres vom Cover (PokeAPI), falls kein eigenes Bild
+let COVERS=[];fetch('/api/covers').then(r=>r.json()).then(c=>{COVERS=c;renderConsoles();renderGames()}).catch(()=>{});
+function coverFile(t){return COVERS.find(f=>f.replace(/\.[^.]+$/,'').normalize('NFC').toLowerCase()===String(t).normalize('NFC').toLowerCase())}
+function coverUrl(k){const f=coverFile(COVER_TITLE[k]);
+  return f?'/covers/'+encodeURIComponent(f):'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/'+COVER_MON[k]+'.png'}
+const GEN_OF={e:3,fr:3,lg:3,platin:4,hg:4,ss:4,b2:5,x:6,y:6,or:6,as:6,us:7,um:7};
+function renderGames(){const list=(GAMES[con]||[]).slice().sort((a,b)=>GEN_OF[a[0]]-GEN_OF[b[0]]);let last=0;
+  $('games').innerHTML=list.length?list.map(([k,n,reg,c,s])=>{const det=(EM[con]||{}).game===k;const g=GEN_OF[k];const hd=g!==last?`<div class="genhd">Gen ${g}</div>`:'';last=g;
+    return hd+`<button class="tile" type="button" data-game="${k}" aria-pressed="${game===k}" style="--c:${c}99">${det?'<span class="run">✓ läuft</span>':''}<div class="art"><img src="${coverUrl(k)}" alt="" loading="lazy"></div><div class="t"><b>${n}</b><small>${reg}</small></div></button>`}).join('')
+    :'<span class="muted">Erst die Konsole wählen.</span>';
+  $('romline').hidden=con!=='ds'}
+function setCon(k){if(con!==k){con=k;if(!(GAMES[k]||[]).some(g=>g[0]===game)){game=(EM[k]||{}).game||null}}renderConsoles();renderGames();loadRun()}
+function setGame(g){game=g;renderGames();loadRun()}
+function setMode(m){mode=m;pressed('[data-mode]','mode',m);$('hostbox').hidden=m!=='join';$('codebox').hidden=m==='solo';$('ipbox').hidden=m!=='host';
+  $('start').textContent=m==='join'?'Verbinden':'Run starten';loadRun()}
+function showErr(t){$('err').hidden=!t;$('err').textContent=t||''}
+const CON_OF={e:'gba',fr:'gba',lg:'gba',hg:'ds',ss:'ds',platin:'ds',b2:'ds',x:'3ds',y:'3ds',or:'3ds',as:'3ds',us:'3ds',um:'3ds'};
+function fmt(t){if(!t)return '–';const d=new Date(t*1000);return d.toLocaleDateString('de-DE')+' '+d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}
+function runLine(r){return `${r.solo?'Nuzlocke':'Soul Link'} · ${esc(r.players.join(' & ')||'noch keine Spieler')} · ${r.paare} ${r.solo?'gefangen':'Paare'} · ${r.tote} Tote${r.gameover?' · Game Over':''}`}
+let S=null,runAsk=false;
+function renderRun(){if(!S)return;const r=S.run;
+  if(mode==='join'){$('runcard').innerHTML='<span class="muted">Den Run verwaltet der Host.</span>';return}
+  if(!game){$('runcard').innerHTML='<span class="muted">Erst das Spiel wählen.</span>';return}
+  let h=r&&r.created?`<div class="runrow"><div><b>Run ${r.nr||'?'} wird fortgesetzt</b><div class="muted">${runLine(r)} · angelegt ${fmt(r.created)}</div></div>
+    ${runAsk?`<span><button class="btn" data-run="no" type="button">Abbrechen</button> <button class="btn" data-run="new" type="button" style="border-color:var(--red)">Ja, neuer Run</button></span>`:'<button class="btn" data-run="ask" type="button">Neuer Run</button>'}</div>`
+    :`<div class="muted">Neuer Run ${r&&r.nr?r.nr:''} wird beim Start angelegt.</div>`;
+  if(S.runs&&S.runs.length)h+=`<details style="margin-top:8px"><summary>Alte Runs (${S.runs.length})</summary>${S.runs.map(x=>`<div class="runrow"><div><b>Run ${x.nr||'?'}</b><div class="muted">${runLine(x)} · ${fmt(x.created)}</div></div><button class="btn" data-restore="${esc(x.file)}" type="button">Wiederherstellen</button></div>`).join('')}</details>`;
+  $('runcard').innerHTML=h}
+async function loadRun(){if(!built)return;try{S=await (await fetch('/api/state?'+new URLSearchParams(Object.assign(mode?{mode}:{},game?{game}:{})),{cache:'no-store'})).json();renderRun()}catch(e){}}
+async function poll(){
+  let s;try{s=await (await fetch('/api/state?'+new URLSearchParams(Object.assign(mode?{mode}:{},game?{game}:{})),{cache:'no-store'})).json()}catch(e){$('runtitle').textContent='Tracker beendet';return}
+  S=s;
+  try{EM=await (await fetch('/api/emus',{cache:'no-store'})).json()}catch(e){}
+  if(!built){built=true;const c=s.settings||{};$('name').value=c.name||'';$('code').value=c.code||'';$('host').value=c.host||'';$('auto').checked=!!c.autostart;
+    romName=c.rom_name||'';setRom(romName);
+    if(c.mode)setMode(c.mode);
+    const det=EM['3ds']&&EM['3ds'].running?'3ds':EM.ds&&EM.ds.running?'ds':EM.gba&&EM.gba.running?'gba':null;
+    con=CON_OF[c.game]||det||'ds';game=c.game&&CON_OF[c.game]===con?c.game:(EM[con]||{}).game||null}
+  if(document.activeElement&&document.activeElement.closest&&!document.activeElement.closest('#consoles,#games')){renderConsoles();renderGames()}else if(!document.activeElement||document.activeElement===document.body){renderConsoles();renderGames()}
+  $('ips').innerHTML=(s.ips.length?s.ips:['(keine – Hamachi/Radmin an?)']).map(ip=>`<code>${esc(ip)}</code>`).join('');
+  $('form').hidden=s.running;$('running').hidden=!s.running;
+  if(s.running){$('runtitle').textContent={host:'Tracker läuft (Host)',solo:'Tracker läuft (Solo)',join:'Tracker läuft (Beitreten)'}[s.mode]||'Tracker läuft';$('runinfo').textContent=s.link+' · '+s.game;
+    if(!opened){opened=true;openUi(s)}}
+  else if(s.error)showErr(s.error);
+  $('log').textContent=s.logs.join('\n');renderRun()}
+let opened=false;
+function openUi(s){const c=$('code').value.trim();location.href=s.ui_url+'&back='+encodeURIComponent(location.origin)+(c?'#code='+encodeURIComponent(c):'')}
+function setRom(n){romName=n||'';$('romtxt').textContent=n?'Typen/Werte aus '+n:'Randomizer hat Typen/Werte geändert? Dann ROM einlesen.';$('romforget').hidden=!n}
+document.addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.con){if(d.con!==con)picked.game=false;picked.con=true;setCon(d.con);stages()}
+  else if(d.game){picked.game=true;setGame(d.game);stages()}
+  else if(d.mode){picked.mode=true;setMode(d.mode);stages()}
+  else if(d.run==='ask'){runAsk=true;renderRun()}else if(d.run==='no'){runAsk=false;renderRun()}
+  else if(d.run==='new'){runAsk=false;const r=await (await fetch('/api/new_run',{method:'POST',body:JSON.stringify({mode,game})})).json();if(r.error)showErr(r.error);loadRun()}
+  else if(d.restore){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Sicher? Nochmal klicken';return}
+    const r=await (await fetch('/api/restore_run',{method:'POST',body:JSON.stringify({mode,game,file:d.restore})})).json();if(r.error)showErr(r.error);loadRun()}
+  else if(b.id==='rombtn')$('romfile').click();
+  else if(b.id==='romforget'){await fetch('/api/forget_rom',{method:'POST',body:'{}'});setRom('')}
+  else if(b.id==='open')openUi(S);
+  else if(b.id==='quit'){try{await fetch('/api/quit',{method:'POST',body:'{}'})}catch(e){}$('runtitle').textContent='Tracker beendet – Fenster kann geschlossen werden.'}
+  else if(b.id==='start'){showErr('');
+    if(!con)return showErr('Bitte die Konsole wählen.');if(!game)return showErr('Bitte das Spiel wählen.');
+    if(!mode)return showErr('Bitte Host, Beitreten oder Solo wählen.');if(!$('name').value.trim())return showErr('Bitte deinen Namen eingeben.');
+    if(mode==='join'&&!$('host').value.trim())return showErr('Bitte die IP des Hosts eingeben.');
+    b.disabled=true;
+    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,values:romName&&con==='ds'?'custom':'original'})})).json();
+    b.disabled=false;if(r.error)showErr(r.error);poll()}});
+$('romfile').addEventListener('change',async()=>{const f=$('romfile').files[0];if(!f)return;$('romtxt').textContent='Lese ROM …';showErr('');
+  try{const r=await (await fetch('/api/rom',{method:'POST',headers:{'X-File-Name':encodeURIComponent(f.name)},body:f})).json();if(r.error){showErr(r.error);setRom('')}else setRom(r.name)}catch(e){showErr('ROM konnte nicht gesendet werden.')}
+  $('romfile').value=''});
+async function checkUpd(){try{const j=await (await fetch('/api/update',{cache:'no-store'})).json();
+  const h=document.querySelector('.head h1');if(h&&j.installed&&!h.querySelector('.ver'))h.insertAdjacentHTML('beforeend',`<span class="ver">${j.installed}</span>`);
+  const u=$('updline');u.hidden=!j.update;
+  if(j.update)u.innerHTML=`⬆ Update <b>${j.latest}</b> verfügbar${j.notes?' – '+String(j.notes).split('\n')[0].slice(0,90).replace(/[<>&]/g,''):''}<button id="updgo">Jetzt neu starten</button>`}catch(e){}}
+document.addEventListener('click',async e=>{if(e.target.id!=='updgo')return;e.target.disabled=true;e.target.textContent='Startet neu …';
+  try{await fetch('/api/restart',{method:'POST'})}catch(err){}setTimeout(()=>location.reload(),6000)});
+setTimeout(checkUpd,1500);setInterval(checkUpd,120000);
+(async()=>{if(new URLSearchParams(location.search).get('stop')){opened=true;
+  try{await fetch('/api/stop',{method:'POST',body:'{}'})}catch(e){}
+  history.replaceState(null,'','/');opened=false}
+ poll();setInterval(poll,2000)})();
+}
+</script>
+</body>
+</html>

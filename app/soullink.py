@@ -1,0 +1,952 @@
+#!/usr/bin/env python3
+"""
+Soul-Link-Tracker für Pokémon Platin (DE) mit melonDS
+=====================================================
+Liest das laufende Spiel live aus melonDS und trägt Begegnungen, Fänge und K.O.s
+automatisch in einen gemeinsamen Soul-Link-Run ein.
+
+  Host (startet den Run, Oberfläche läuft hier):
+      python soullink.py host --name Ben
+  Mitspieler (verbindet sich zum Host):
+      python soullink.py join --name Tim --host 26.12.34.56
+
+  Oberfläche im Browser:  http://<Host-IP>:8765
+"""
+import argparse
+import json
+import urllib.parse
+import os
+import queue
+import struct
+import sys
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+FROZEN = getattr(sys, "frozen", False)
+HERE = os.path.dirname(os.path.abspath(__file__))     # Programmdateien (Ordner "programm" oder in der EXE)
+APP_DIR = (os.environ.get("SOULLINK_APP_DIR")   # vom Starter gesetzt: Ordner der EXE bzw. von start.py
+           or (os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))))  # Speicherort
+sys.path.insert(0, HERE)
+DATA_DIR = os.path.join(APP_DIR, "daten")      # Runs, Einstellungen, ROM-Daten – nach Spiel sortiert
+import runs as _runs  # noqa: E402
+_MOVED = _runs.organize(APP_DIR, DATA_DIR)      # einmaliger Umzug in die neue Ordnerstruktur
+SETTINGS_FILE = os.path.join(DATA_DIR, "einstellungen.json")
+
+import rules  # noqa: E402
+from platin_mem import EventTracker, PlatinReader  # noqa: E402
+from b2_mem import B2Reader  # noqa: E402
+
+GAMEDATA = json.load(open(os.path.join(HERE, "gamedata_platin_de.json"), encoding="utf-8"))
+GAMEDATA.update(game="platin", title="Platin", starter_places=[1, 16])
+GAMEDATA_B2 = json.load(open(os.path.join(HERE, "gamedata_b2_de.json"), encoding="utf-8"))
+GAMEDATA_B2.update(game="b2", title="Schwarz 2", starter_places=[117])
+GAMEDATA_XY = json.load(open(os.path.join(HERE, "gamedata_xy_de.json"), encoding="utf-8"))
+GAMEDATA_X = dict(GAMEDATA_XY, game="x", title="X", starter_places=[10])
+GAMEDATA_Y = dict(GAMEDATA_XY, game="y", title="Y", starter_places=[10])
+# Omega Rubin / Alpha Saphir: gleiche Gen-6-Daten (Orte 170–354 sind die Hoenn-Orte), eigene Caps und Gebiete
+ORAS_ENC = [204 + 2 * i for i in range(34)] + [272, 274, 278, 280, 282, 284, 286, 288, 290, 294, 296, 298, 300, 302,
+            304, 306, 308, 310, 312, 316, 320, 324, 326, 328, 330, 332, 334, 336, 338, 340, 342, 344, 346, 350, 352,
+            184, 196]
+ORAS_CAPS = {"gyms": [14, 16, 21, 28, 30, 35, 45, 46], "e4": [52, 53, 54, 55], "champ": 59}
+GAMEDATA_OR = dict(GAMEDATA_XY, game="or", title="Omega Rubin", starter_places=[204], caps=ORAS_CAPS,
+                   enc_locations=ORAS_ENC, map_label=[])
+GAMEDATA_AS = dict(GAMEDATA_OR, game="as", title="Alpha Saphir")
+GAMEDATA_US = json.load(open(os.path.join(HERE, "gamedata_usum_de.json"), encoding="utf-8"))
+GAMEDATA_US.update(game="us", title="Ultra Sonne", starter_places=[8])
+GAMEDATA_UM = dict(GAMEDATA_US, game="um", title="Ultra Mond")
+GAMEDATA_E = json.load(open(os.path.join(HERE, "gamedata_emerald_de.json"), encoding="utf-8"))
+GAMEDATA_E.update(game="e", title="Smaragd", starter_places=[16])
+_FRLG = json.load(open(os.path.join(HERE, "gamedata_frlg_de.json"), encoding="utf-8"))
+GAMEDATA_FR = dict(_FRLG, game="fr", title="Feuerrot", starter_places=[88])
+GAMEDATA_LG = dict(_FRLG, game="lg", title="Blattgrün", starter_places=[88])
+_HGSS = json.load(open(os.path.join(HERE, "gamedata_hgss_de.json"), encoding="utf-8"))
+GAMEDATA_HG = dict(_HGSS, game="hg", title="HeartGold", starter_places=[126])
+GAMEDATA_SS = dict(_HGSS, game="ss", title="SoulSilver", starter_places=[126])
+GBA_CODES = {"BPE": "e", "BPR": "fr", "BPG": "lg"}       # Spielcode (ohne Sprachbuchstaben) -> Spiel
+GAMEDATAS = {"platin": GAMEDATA, "b2": GAMEDATA_B2, "x": GAMEDATA_X, "y": GAMEDATA_Y, "or": GAMEDATA_OR, "as": GAMEDATA_AS,
+             "us": GAMEDATA_US, "um": GAMEDATA_UM, "e": GAMEDATA_E,
+             "fr": GAMEDATA_FR, "lg": GAMEDATA_LG, "hg": GAMEDATA_HG, "ss": GAMEDATA_SS}
+CONSOLE_OF_GAME = {"platin": "ds", "b2": "ds", "x": "3ds", "y": "3ds", "or": "3ds", "as": "3ds", "us": "3ds", "um": "3ds",
+                   "e": "gba", "fr": "gba", "lg": "gba", "hg": "ds", "ss": "ds"}
+GEN6 = ("x", "y", "or", "as", "us", "um")      # 3DS-Spiele (Gen 6 und 7, gleiches Pokémon-Format)
+GAME_OF_CODE = {"CPU": "platin", "IRE": "b2", "IRD": "b2", "IPK": "hg", "IPG": "ss"}
+CHARS = {int(k, 16): v for k, v in GAMEDATA["chars"].items()}
+DEFAULT_PORT = 8765
+
+
+def decode_nick(hexstr, game="platin"):
+    raw = bytes.fromhex(hexstr or "")
+    out = []
+    for i in range(0, len(raw) - 1, 2):
+        c = struct.unpack_from("<H", raw, i)[0]
+        if c == 0xFFFF:
+            break
+        if game in ("b2",) + GEN6:        # Gen 5/6: Unicode
+            if c == 0:
+                break
+            out.append(chr(c) if c < 0xD800 else "")
+        else:
+            out.append(CHARS.get(c, ""))
+    return "".join(out)
+
+
+def is_shiny(pid, otid):
+    if otid is None:
+        return False
+    return ((otid & 0xFFFF) ^ (otid >> 16) ^ (pid >> 16) ^ (pid & 0xFFFF)) < 8
+
+
+# ======================================================================= Emulator-Seite
+class GameChanged(Exception):
+    pass
+
+
+class GameWatcher(threading.Thread):
+    """Verbindet sich mit melonDS, liest Ereignisse und gibt sie an send(event) weiter."""
+
+    def __init__(self, send, profiles, pid=None, emu_name=None, log=print, only_game=None):
+        """profiles: {spiel: {"types": [...], "base": [...]}} – aus der ROM oder Standard."""
+        super().__init__(daemon=True)
+        self.stop_ev = threading.Event()
+        self.send, self.fixed_pid, self.emu_name, self.log = send, pid, emu_name, log
+        self.only_game = only_game if only_game in GAMEDATAS else None
+        self.profiles = profiles if isinstance(profiles, dict) else {"platin": {"types": profiles}}
+        self.game = "platin"
+        self.otid = None
+        self.status = "Suche Emulator …"
+        self.types, self.base = GAMEDATA["types"], GAMEDATA["base"]
+        self.evos, self.learn, self.caps = GAMEDATA["evos"], GAMEDATA["learn"], GAMEDATA["caps"]
+
+    def set_game(self, game):
+        self.game = game
+        prof = self.profiles.get(game) or {}
+        gd = GAMEDATAS[game]
+        self.types = prof.get("types") or gd["types"]
+        self.base = prof.get("base") or gd["base"]
+        self.evos = prof.get("evos") or gd["evos"]
+        self.learn = prof.get("learn") or gd["learn"]
+        self.caps = prof.get("caps") or gd["caps"]
+        # Entwicklungslinien aus den (evtl. randomisierten) Entwicklungen – für die Dupes-Klausel
+        n = len(self.evos)
+        parent = list(range(n))
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        for sp, evs in enumerate(self.evos):
+            for _m, _p, t in evs:
+                if 0 < t < n:
+                    a, b = find(sp), find(t)
+                    if a != b:
+                        parent[max(a, b)] = min(a, b)
+        self.family = [find(i) for i in range(n)]
+        self.otid = None
+        self.status = "Suche Emulator …"
+
+    def enrich(self, ev):
+        def mon(m):
+            m = dict(m)
+            raw = m.pop("nick_raw", "")
+            if CONSOLE_OF_GAME.get(self.game) == "gba":   # Gen 3: eigener Zeichensatz
+                import pkm3
+                m["nick"] = pkm3.text(bytes.fromhex(raw) if isinstance(raw, str) else raw)
+            else:
+                m["nick"] = decode_nick(raw, self.game)
+            sp = m.get("species", 0)
+            m["types"] = self.types[sp] if sp < len(self.types) else None
+            return m
+        ev["game"] = self.game
+        if getattr(self, "tid", None):
+            ev["tid"] = self.tid
+        fam = getattr(self, "family", None)
+        if fam:
+            for m in (ev.get("mons") or []) + ([ev["mon"]] if isinstance(ev.get("mon"), dict) else []):
+                sp = m.get("species", 0)
+                if 0 < sp < len(fam):
+                    m["fam"] = fam[sp]
+        if ev.get("kind") == "team" and ev.get("mons"):
+            # eigene OT-ID (für Shiny-Erkennung) vom ersten Pokémon
+            ev["otid"] = self.otid
+        for key in ("mons",):
+            if key in ev:
+                ev[key] = [mon(m) for m in ev[key]]
+        if "mon" in ev:
+            ev["mon"] = mon(ev["mon"])
+        if ev.get("kind") == "box":
+            import pkm4
+            for m in ev["mons"]:
+                b = self.base[m["species"]] if m["species"] < len(self.base) else None
+                if b and m.get("exp") is not None:
+                    m["level"] = pkm4.level_from_exp(m["exp"], b[6])
+                    m["stats"] = pkm4.calc_stats(m["species"], b[:6], m["ivs"], m["evs"], m["level"], m["nature"])
+                    m["maxhp"] = m["hp"] = m["stats"][0]
+        if ev.get("kind") == "team" and self.game not in GEN6:
+            import pkm4
+            for m in ev.get("mons") or []:
+                if m.get("is_egg"):
+                    continue
+                b = self.base[m["species"]] if m["species"] < len(self.base) else None
+                if not b or m.get("exp") is None:
+                    continue
+                lv = pkm4.level_from_exp(m["exp"], b[6])
+                hp, mx = m.get("hp"), m.get("maxhp")
+                broken = (m.get("level") != lv or not mx or hp is None or hp > mx or mx > 999)
+                if broken:
+                    # Teil-Daten waren gerade unlesbar (Spiel schreibt sie neu) -> aus den sicheren Daten rechnen
+                    m["level"] = lv
+                    if m.get("ivs") and m.get("evs") and m.get("nature") is not None:
+                        m["stats"] = pkm4.calc_stats(m["species"], b[:6], m["ivs"], m["evs"], lv, m["nature"])
+                        m["maxhp"] = m["stats"][0]
+                    m["hp"] = None          # unbekannt -> keine K.O.-Auswertung aus Müllwerten
+                    m["status"] = 0
+                    m["unsure"] = True
+        if ev.get("kind") in ("team", "box"):
+            for m in ev.get("mons") or []:
+                sp = m.get("species", 0)
+                if 0 < sp < len(self.evos):
+                    m["evo"] = self.evos[sp]
+                    lv = m.get("level") or 0
+                    m["next_moves"] = [x for x in self.learn[sp] if x[0] > lv][:3] if sp < len(self.learn) else []
+        if ev.get("kind") == "import":
+            import pkm4
+            for m in ev["mons"]:
+                b = self.base[m["species"]] if m["species"] < len(self.base) else None
+                if m.get("level") is None and b and m.get("exp") is not None:
+                    m["level"] = pkm4.level_from_exp(m["exp"], b[6])
+                m["shiny"] = is_shiny(m["pid"], self.otid)
+        if ev.get("kind") == "begegnung_start":
+            for m in ev["mons"]:
+                m["shiny"] = is_shiny(m["pid"], self.otid)
+        return ev
+
+    def run(self):
+        if CONSOLE_OF_GAME.get(self.only_game) == "3ds":
+            return self._loop(self._connect_3ds)
+        if CONSOLE_OF_GAME.get(self.only_game) == "gba":
+            return self._loop(self._connect_gba)
+        return self._loop(self._connect_ds)
+
+    def _connect_ds(self):
+        import memreader
+        pids = [(self.fixed_pid, "?")] if self.fixed_pid else memreader.find_emulator_pids(self.emu_name)
+        if not pids:
+            self.status = "melonDS nicht gefunden – läuft der Emulator?"
+            return None
+        for pid, name in pids:
+            m = memreader.NDSMemory(pid)
+            if m.locate(log=self.log, only=self.only_game):
+                game = m.game or "platin"
+                if game == "b2":
+                    reader = B2Reader(m.read, GAMEDATA_B2["map_label"])
+                elif game in ("hg", "ss"):
+                    from hgss_mem import HGSSReader
+                    reader = HGSSReader(m.read, game)
+                else:
+                    reader = PlatinReader(m.read)
+                return game, reader, getattr(m, "still_same", None)
+        self.status = (f"melonDS läuft, aber Pokémon {GAMEDATAS[self.only_game]['title']} (DE) noch nicht im Spiel "
+                       f"gefunden – Spielstand geladen? Richtiges Spiel gewählt?") if self.only_game else \
+            "melonDS läuft, aber Pokémon Platin, Schwarz 2, HeartGold oder SoulSilver (DE) noch nicht im Spiel gefunden"
+        return None
+
+    def _connect_gba(self):
+        from mgba_client import MGBAClient
+        from gba_mem import EmeraldReader, FRLGReader
+        cli = MGBAClient()
+        try:
+            code = cli.connect()
+        except OSError:
+            self.status = ("mGBA antwortet nicht – läuft mGBA, und ist das Skript soullink_mgba.lua geladen? "
+                           "(Werkzeuge → Skripting → Datei → Skript laden)")
+            return None
+        game = GBA_CODES.get(code[:3])
+        want = self.only_game
+        if not game or (want and want != game):
+            title = GAMEDATAS[want]["title"] if want in GAMEDATAS else "Smaragd, Feuerrot oder Blattgrün"
+            self.status = f"mGBA läuft, aber nicht mit Pokémon {title} (Spielcode {code})"
+            cli.close()
+            return None
+        reader = (EmeraldReader if game == "e" else FRLGReader)(cli.read, game)
+        try:
+            if not reader.party():
+                self.status = "mGBA verbunden – noch kein Pokémon im Team (Spielstand laden / Starter holen)"
+                cli.close()
+                return None
+        except OSError:
+            self.status = "mGBA verbunden – Spiel startet noch …"
+            return None
+        return game, reader, cli.still_same
+
+    def _connect_3ds(self):
+        from azahar import AzaharRPC, TITLES
+        from xy_mem import XYReader, ORASReader, USUMReader
+        rpc = AzaharRPC()
+        try:
+            rpc.connect()
+        except OSError:
+            self.status = ("Azahar antwortet nicht – läuft Azahar und ist unter Debug → Weiteres "
+                           "„RPC-Server aktivieren“ eingeschaltet?")
+            return None
+        game = TITLES.get(rpc.title, self.only_game)
+        if rpc.title and rpc.title not in TITLES:
+            self.status = "Azahar läuft, aber nicht mit einem unterstützten Pokémon-Spiel"
+            return None
+        cls = ORASReader if game in ("or", "as") else USUMReader if game in ("us", "um") else XYReader
+        reader = cls(rpc.read, game, GAMEDATAS.get(game, GAMEDATA_Y).get("map_label"))
+        try:
+            if not reader.party():
+                self.status = "Azahar verbunden – noch kein Pokémon im Team (Spielstand laden / Starter holen)"
+                return None
+        except OSError:
+            self.status = "Azahar verbunden – Spiel startet noch …"
+            return None
+        return game, reader, rpc.still_same
+
+    def _loop(self, connect):
+        while not self.stop_ev.is_set():
+            try:
+                got = connect()
+                if not got:
+                    try:       # Partner/Oberfläche sehen, woran es hängt (z. B. „noch kein Team gefunden“)
+                        self.send({"kind": "status", "connected": False, "battle": None, "info": self.status})
+                    except Exception:
+                        pass
+                    time.sleep(3)
+                    continue
+                game, reader, still_same = got
+                self.set_game(game)
+                tracker = EventTracker(reader, lambda e: self.send(self.enrich(e)))
+                if CONSOLE_OF_GAME.get(self.game) == "3ds":
+                    tracker.BOX_INTERVAL = 8.0      # 31 Boxen über die Skript-Schnittstelle sind teuer; Fänge kommen anders
+                    tracker.END_DELAY = 0.6         # Kampfende ist eindeutig (Kampfblock weg), Fang über die Fang-Kopie
+                self.status = "verbunden – " + GAMEDATAS[self.game]["title"]
+                self.log("Spiel gefunden – Tracker läuft.")
+                last_status = 0
+                fails = 0
+                while not self.stop_ev.is_set():
+                  try:
+                    req = getattr(self, "dump_req", None)
+                    if req:
+                        self.dump_req = None
+                        try:
+                            req["done"](make_dump(reader, self.game, req.get("note", ""), req.get("who", "")))
+                        except Exception as e:
+                            req["done"](None, str(e))
+                    if not reader.in_battle():
+                        party = reader.party()
+                        if party:
+                            self.otid = party[0]["otid"]
+                    try:
+                        self.tid = reader.trainer_id()
+                    except Exception:
+                        self.tid = None
+                    tracker.tick()
+                    bstate = tracker.battle is not None and bool(tracker.battle.get("announced"))
+                    if time.time() - last_status > 2 or bstate != getattr(self, "_bstate", None):
+                        self._bstate = bstate         # Kampfbeginn/-ende sofort melden, nicht erst nach 2 s
+                        last_status = time.time()
+                        if still_same and not still_same():
+                            raise GameChanged("anderes Spiel oder neue ROM geladen")
+                        loc = reader.location() or {}
+                        b = tracker.battle
+                        battle = None
+                        if b and b.get("announced") and b.get("wild"):
+                            battle = {"label": b["label"], "mons": [
+                                {"species": x["species"], "level": x["level"]} for x in b["enemy"]]}
+                        elif b:
+                            battle = {"trainer": True}
+                        try:
+                            badges = reader.badges()
+                        except Exception:
+                            badges = None
+                        try:
+                            champ = reader.champion() if hasattr(reader, "champion") else None
+                            bmask = reader.badge_mask() if hasattr(reader, "badge_mask") else None
+                        except Exception:
+                            champ = bmask = None
+                        self.send({"kind": "status", "map": loc.get("map"), "battle": battle, "connected": True,
+                                   "game": self.game, "badges": badges, "caps": self.caps, "champ": champ, "badge_mask": bmask,
+                                   "console": CONSOLE_OF_GAME.get(self.game)})
+                    fails = 0
+                  except GameChanged:
+                    raise
+                  except OSError:
+                    # einzelne Lesefehler (Emulator kurz beschäftigt) nicht gleich als Verbindungsabbruch werten –
+                    # sonst gehen laufende Kämpfe verloren
+                    fails += 1
+                    if fails >= 12:
+                        raise
+                  time.sleep(0.1 if CONSOLE_OF_GAME.get(self.game) == "3ds" else 0.25)
+            except Exception as e:  # Emulator geschlossen, Spiel neu gestartet …
+                self.tid = None
+                self.status = f"Verbindung verloren ({e}) – suche erneut"
+                self.log(self.status)
+                try:
+                    self.send({"kind": "status", "connected": False, "battle": None, "info": self.status})
+                except Exception:
+                    pass
+                time.sleep(3)
+
+
+def dump_ranges(game):
+    con = CONSOLE_OF_GAME.get(game)
+    if con == "ds":
+        return [(0x02000000, 0x02400000)]
+    if con == "gba":
+        return [(0x02000000, 0x02040000), (0x03000000, 0x03008000)]
+    r = [(0x08000000, 0x09000000)]
+    if game in ("us", "um"):
+        r.append((0x30000000, 0x34800000))
+    return r
+
+
+def make_dump(reader, game, note="", who=""):
+    """Speicherabzug wie die Diagnose: eine Zip (Name, Bytes) mit gepacktem Speicher + info.json."""
+    import io
+    import zipfile
+    import zlib
+    parts = {}
+    for lo, hi in dump_ranges(game):
+        comp, out = zlib.compressobj(6), []
+        for base in range(lo, hi, 0x10000):
+            try:
+                buf = reader.read(base, 0x10000)
+            except OSError:
+                buf = None
+            out.append(comp.compress(buf if buf and len(buf) == 0x10000 else bytes(0x10000)))
+        out.append(comp.flush())
+        parts[f"speicher_{lo:08X}.bin.z"] = b"".join(out)
+    info = {"spiel": game, "situation": note, "ort": "", "info": note, "von": who, "quelle": "Tracker-Knopf",
+            "zeit": time.strftime("%Y-%m-%d %H:%M:%S")}
+    try:
+        info["team"] = [[m["species"], m.get("level")] for m in (reader.party() or [])]
+        info["im_kampf"] = bool(reader.in_battle())
+    except Exception:
+        pass
+    bio = io.BytesIO()
+    with zipfile.ZipFile(bio, "w", zipfile.ZIP_STORED) as z:
+        for n, d in parts.items():
+            z.writestr(n, d)
+        z.writestr("info.json", json.dumps(info, ensure_ascii=False, indent=1))
+    title = GAMEDATAS.get(game, {}).get("title", game or "Spiel").replace(" ", "")
+    safe = "".join(ch for ch in (who or "") if ch.isalnum())
+    return f"{title}_{safe or 'Spieler'}_{time.strftime('%H%M%S')}.zip", bio.getvalue()
+
+
+def save_dump(name, data):
+    d = os.path.join(DATA_DIR, "diagnose", "abzuege")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, os.path.basename(name))
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
+
+
+class QuietServer(ThreadingHTTPServer):
+    """Wie ThreadingHTTPServer, aber ohne Fehlerausgabe, wenn der Browser eine Anfrage abbricht."""
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        import sys
+        if isinstance(sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
+# ======================================================================= Host-Seite
+class RunStore:
+    def __init__(self, path, solo=False, game=None, host=None):
+        self.path = path
+        self.host = host
+        self.lock = threading.Lock()
+        if os.path.exists(path):
+            state = json.load(open(path, encoding="utf-8"))
+        else:
+            state = rules.new_state(solo=solo)
+        if game in GAMEDATAS and not state.get("game"):
+            state["game"] = game
+        if host and not solo:
+            state["host"] = host
+        self.run = rules.Run(state, GAMEDATAS.get(state.get("game"), GAMEDATA))
+        self.wrong = {}          # Mitspieler mit anderem Spiel: name -> (spiel, zeit)
+
+    def replace_state(self, state):
+        """Anderen Run übernehmen (neuer Run oder wiederhergestellter) – auch während der Tracker läuft."""
+        with self.lock:
+            if self.host and not state.get("solo"):
+                state["host"] = self.host
+            self.run = rules.Run(state, GAMEDATAS.get(state.get("game"), GAMEDATA))
+            self.save()
+
+    def save(self):
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.run.s, f, ensure_ascii=False)
+        os.replace(tmp, self.path)
+
+    def event(self, name, ev):
+        with self.lock:
+            g = ev.get("game")
+            if g in GAMEDATAS:
+                cur = self.run.s.get("game")
+                if cur is None:
+                    self.run.s["game"] = g
+                    self.run = rules.Run(self.run.s, GAMEDATAS[g])
+                    self.run.log(None, f"Spiel erkannt: {GAMEDATAS[g]['title']}.")
+                elif cur != g:
+                    if name not in self.wrong:
+                        self.run.log(None, f"Achtung: {name} spielt {GAMEDATAS[g]['title']}, der Run ist aber "
+                                           f"{GAMEDATAS[cur]['title']}. Bis {name} wechselt, zählt von ihm nichts.")
+                    self.wrong[name] = (g, time.time())
+                elif name in self.wrong:
+                    self.wrong.pop(name, None)
+                    self.run.log(None, f"{name} spielt jetzt auch {GAMEDATAS[cur]['title']}.")
+            w = self.wrong.get(name)
+            if w and time.time() - w[1] < 20 and ev.get("kind") != "status":
+                return {"ignored": "anderes Spiel", "game": self.run.s.get("game")}   # nichts in den falschen Run
+            r = self.run.apply(name, ev)
+            if isinstance(r, dict):
+                r = dict(r, game=self.run.s.get("game"))
+                req = self.dump_pending.pop(name.lower(), None) if getattr(self, "dump_pending", None) else None
+                if req:
+                    r["dump"] = req
+            if ev.get("kind") != "status":
+                self.save()
+            return r
+
+    def note(self, text):
+        with self.lock:
+            self.run.log(None, text)
+            self.save()
+
+    def request_dumps(self, who, note):
+        """Speicherabzug anfordern: who = me | partner | both. Partner bekommen die Bitte mit der nächsten Antwort."""
+        msgs = []
+        if who in ("me", "both"):
+            fn = getattr(self, "local_dump", None)
+            if fn and fn(note):
+                msgs.append("bei dir")
+            else:
+                msgs.append("bei dir nicht möglich (Spiel nicht verbunden)")
+        if who in ("partner", "both"):
+            if not hasattr(self, "dump_pending"):
+                self.dump_pending = {}
+            host = (self.host or "").lower()
+            for p in self.run.s.get("players", {}).values():
+                nm = (p.get("name") or "").lower()
+                if nm and nm != host:
+                    self.dump_pending[nm] = {"note": note, "t": time.time()}
+                    msgs.append(f"bei {p.get('name')} angefordert")
+        self.note("Speicherabzug: " + ", ".join(msgs) + ".")
+        return {"ok": True, "msg": ", ".join(msgs)}
+
+    UNDO_TYPES = {"tut_done", "set_result", "set_dead", "reroll", "promote", "set_species", "clear_slot", "manual_enc", "move",
+                  "override", "prompt", "start_challenge", "badges"}
+
+    def action(self, act, me=""):
+        with self.lock:
+            if act.get("type") == "undo":
+                if not getattr(self, "undo", None):
+                    return {"error": "Nichts zum Rückgängigmachen"}
+                state, what = self.undo.pop()
+                self.run = rules.Run(state, GAMEDATAS.get(state.get("game"), GAMEDATA))
+                self.run.log(None, f"Rückgängig: {what}")
+                self.save()
+                return {}
+            before = json.dumps(self.run.s) if act.get("type") in self.UNDO_TYPES else None
+            r = self.run.action(act, me=me)
+            if before is not None and not (r or {}).get("error"):
+                last = self.run.s["log"][-1]["text"] if self.run.s.get("log") else act.get("type")
+                self.undo = (getattr(self, "undo", None) or [])[-19:] + [(json.loads(before), last)]
+            self.save()
+            return r
+
+    def view(self):
+        with self.lock:
+            v = rules.view(self.run)
+            cur = self.run.s.get("game")
+            for name, (g, t) in self.wrong.items():
+                if time.time() - t < 20 and cur in GAMEDATAS:
+                    v["warnings"] = [f"{name} hat {GAMEDATAS[g]['title']} geladen, der Run ist aber "
+                                     f"{GAMEDATAS[cur]['title']} – bis er wechselt, wird von ihm nichts gezählt."] + \
+                        list(v.get("warnings") or [])
+            return v
+
+
+def make_handler(store, code, run_ctx=None):
+    ui = open(os.path.join(HERE, "ui.html"), "rb").read()
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _json(self, obj, status=200):
+            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _local(self):
+            return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+        def do_GET(self):
+            if self.path.startswith("/api/launcher"):
+                return self._json({"url": globals().get("LAUNCHER_URL") if self._local() else None})
+            if self.path.split("?")[0] in ("/", "/index.html"):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(ui)))
+                self.end_headers()
+                self.wfile.write(ui)
+            elif self.path.split("?")[0] == "/overlay":
+                ov = open(os.path.join(HERE, "overlay.html"), "rb").read()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(ov)))
+                self.end_headers()
+                self.wfile.write(ov)
+            elif self.path == "/api/state":
+                self._json(store.view())
+            elif self.path == "/api/runs":
+                import runs
+                manage = run_ctx is not None and self._local()
+                out = {"manage": manage, "archived": []}
+                if run_ctx is not None:
+                    with store.lock:
+                        runs.ensure_numbers(run_ctx[0], store.run.s)
+                        out["current"] = runs.summary(store.run.s)
+                    out["archived"] = runs.list_archived(run_ctx[0], run_ctx[1].get("game"))
+                self._json(out)
+            elif self.path == "/api/gamedata":
+                g = store.run.g
+                out = {k: g[k] for k in ("game", "title", "species", "locations", "type_names", "natures",
+                                         "abilities", "items", "moves")}
+                out["egg_givers"] = g.get("egg_givers") or {}
+                out["enc_locations"] = g.get("enc_locations") or []
+                self._json(out)
+            else:
+                self._json({"error": "nicht gefunden"}, 404)
+
+        def do_POST(self):
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                cap = 300_000_000 if self.path == "/api/dump_upload" else 1_000_000
+                body = json.loads(self.rfile.read(min(n, cap)) or b"{}")
+            except Exception:
+                return self._json({"error": "ungültige Anfrage"}, 400)
+            if code and body.get("code") != code:
+                return self._json({"error": "Falscher Raum-Code"}, 403)
+            if self.path == "/api/event":
+                self._json(store.event(str(body.get("name", "?"))[:24], body.get("event") or {}))
+            elif self.path == "/api/action":
+                self._json(store.action(body.get("action") or {}, me=str(body.get("me") or "")[:24]))
+            elif self.path == "/api/dump":
+                if not self._local():
+                    return self._json({"error": "Speicherabzüge kann nur der Host auf seinem PC anfordern."}, 403)
+                who = body.get("who") if body.get("who") in ("me", "partner", "both") else "me"
+                self._json(store.request_dumps(who, str(body.get("note") or "")[:300]))
+            elif self.path == "/api/dump_upload":
+                import base64
+                who = str(body.get("name") or "?")[:24]
+                if body.get("error"):
+                    store.note(f"Speicherabzug bei {who} ging nicht: {str(body['error'])[:200]}")
+                    return self._json({"ok": True})
+                try:
+                    path = save_dump(str(body.get("file") or "abzug.zip"), base64.b64decode(body.get("data") or ""))
+                except Exception as e:
+                    return self._json({"error": f"Speichern ging nicht: {e}"})
+                store.note(f"Speicherabzug von {who} gespeichert: daten\\diagnose\\abzuege\\{os.path.basename(path)}")
+                self._json({"ok": True})
+            elif self.path in ("/api/run_new", "/api/run_restore"):
+                import runs
+                if run_ctx is None or not self._local():
+                    return self._json({"error": "Den Run kann nur der Host auf seinem PC wechseln."}, 403)
+                try:
+                    if self.path == "/api/run_new":
+                        runs.new_run(run_ctx[0], run_ctx[1], store)
+                    else:
+                        runs.restore(run_ctx[0], run_ctx[1], str(body.get("file", "")), store)
+                except Exception as e:
+                    return self._json({"error": f"Ging nicht: {e}"})
+                self._json({"ok": True})
+            else:
+                self._json({"error": "nicht gefunden"}, 404)
+
+    return H
+
+
+# ======================================================================= Start
+class Session:
+    """Ein laufender Tracker (Host oder Mitspieler). Wird von Konsole und Startfenster genutzt."""
+
+    def __init__(self, cfg, log=print):
+        self.cfg, self.log = cfg, log
+        self.mode = cfg["mode"]
+        self.port = int(cfg.get("port") or DEFAULT_PORT)
+        self.ui_url = None
+        self.link = "–"          # Verbindungsstatus (Host-Server bzw. Erreichbarkeit des Hosts)
+        self.link_ok = False
+        self.watcher = None
+        self.store = None
+        self.srv = None
+        self.stop_ev = threading.Event()
+
+    def profiles(self):
+        """Typen + Basiswerte je Spiel: aus der eingelesenen (randomisierten) ROM, sonst Original."""
+        prof = {}
+        if self.cfg.get("values") == "original":
+            self.log("Typen und Werte: Original.")
+            return prof
+        rf = os.path.join(DATA_DIR, "soullink_rom.json")
+        if os.path.exists(rf):
+            try:
+                d = json.load(open(rf, encoding="utf-8"))
+                g = GAME_OF_CODE.get(str(d.get("code", ""))[:3])
+                if g:
+                    prof[g] = {k: d[k] for k in ("types", "base", "evos", "learn", "caps") if k in d}
+            except Exception:
+                pass
+        if "platin" not in prof:      # ältere Dateien (nur Platin)
+            old = {}
+            for key, fn in (("types", self.cfg.get("types_file")), ("base", os.path.join(DATA_DIR, "soullink_basiswerte.json"))):
+                if fn and os.path.exists(fn):
+                    try:
+                        v = json.load(open(fn, encoding="utf-8"))
+                        if isinstance(v, list) and len(v) <= 500:
+                            old[key] = v
+                    except Exception:
+                        pass
+            if old:
+                prof["platin"] = old
+        rom = self.cfg.get("rom")
+        if rom:
+            try:
+                from romdata import read_rom_file
+                d = read_rom_file(rom)
+                g = GAME_OF_CODE.get(d["code"][:3])
+                if g:
+                    prof[g] = {k: d[k] for k in ("types", "base", "evos", "learn", "caps")}
+                    self.log("Typen und Basiswerte aus der ROM geladen.")
+            except Exception as e:
+                self.log(f"ROM konnte nicht gelesen werden ({e}) – nutze Original-Werte.")
+        return prof
+
+    def start(self, with_game=True):
+        c = self.cfg
+        name, code = (c.get("name") or "Spieler")[:24], c.get("code", "")
+        if self.mode in ("host", "solo"):
+            solo = self.mode == "solo"
+            import runs
+            store = RunStore(runs.run_path(DATA_DIR, c), solo=solo, game=c.get("game"), host=None if solo else name)
+            self.store = store
+            try:
+                srv = QuietServer(("127.0.0.1" if solo else "0.0.0.0", self.port),
+                                          make_handler(store, "" if solo else code, (DATA_DIR, dict(c))))
+            except OSError as e:
+                raise RuntimeError(f"Port {self.port} ist belegt – läuft der Tracker schon? ({e})")
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.srv = srv
+            self.ui_url = f"http://localhost:{self.port}/?me={urllib.parse.quote(name)}"
+            self.link, self.link_ok = f"Server läuft auf Port {self.port}", True
+            if solo:
+                self.link = "Einzelspieler – nur auf diesem PC"
+                self.log(f"Tracker-Oberfläche: {self.ui_url}")
+            else:
+                self.log(f"Tracker-Oberfläche: {self.ui_url}   (für den Mitspieler: http://<deine-IP>:{self.port})")
+            send = lambda ev: store.event(name, ev)  # noqa: E731
+        else:
+            host = (c.get("host") or "").strip()
+            if not host:
+                raise RuntimeError("Bitte die IP des Hosts angeben.")
+            url = f"http://{host}:{self.port}/api/event"
+            self.ui_url = f"http://{host}:{self.port}/?me={urllib.parse.quote(name)}"
+            q = queue.Queue()
+
+            def sender():
+                while not self.stop_ev.is_set():
+                    try:
+                        ev = q.get(timeout=1)
+                    except queue.Empty:
+                        continue
+                    while True:
+                        try:
+                            data = json.dumps({"code": code, "name": name, "event": ev}).encode("utf-8")
+                            req = urllib.request.Request(url, data, {"Content-Type": "application/json"})
+                            resp = json.loads(urllib.request.urlopen(req, timeout=5).read())
+                            if resp.get("error"):
+                                self.link, self.link_ok = f"Host meldet: {resp['error']}", False
+                                self.log(self.link)
+                            else:
+                                self.link, self.link_ok = f"Mit Host {host} verbunden", True
+                                if isinstance(resp, dict) and resp.get("dump"):
+                                    self.partner_dump(resp["dump"], host, code, name)
+                                hg = resp.get("game") if isinstance(resp, dict) else None
+                                if hg in GAMEDATAS and hg != self.cfg.get("game"):
+                                    self.follow_game(hg)
+                            break
+                        except Exception as e:
+                            self.link, self.link_ok = f"Host {host} nicht erreichbar", False
+                            if ev.get("kind") == "status":
+                                break
+                            self.log(f"Host nicht erreichbar ({e}) – neuer Versuch in 3 s")
+                            time.sleep(3)
+
+            def heartbeat():
+                while not self.stop_ev.is_set():
+                    if self.watcher is None or not self.watcher.status.startswith("verbunden"):
+                        q.put({"kind": "status", "connected": False, "battle": None,
+                               "info": self.watcher.status if self.watcher else ""})
+                    time.sleep(5)
+            threading.Thread(target=sender, daemon=True).start()
+            threading.Thread(target=heartbeat, daemon=True).start()
+            send = q.put
+            self.link = f"Verbinde mit {host} …"
+            self.log(f"Verbinde mit Host {host}:{self.port} … Oberfläche: {self.ui_url}")
+        self._send = send
+        if self.store is not None:
+            self.store.local_dump = self.local_dump
+        if with_game:
+            self.watcher = GameWatcher(send, self.profiles(), pid=c.get("pid"), emu_name=c.get("emu"), log=self.log,
+                                       only_game=c.get("game"))
+            self.watcher.start()
+        return self
+
+    def _dump(self, note, done):
+        """Abzug im Spiel-Thread anstoßen; done(ergebnis, fehler) wird dort aufgerufen."""
+        w = self.watcher
+        if not w or not getattr(w, "status", "").startswith("verbunden"):
+            return False
+        w.dump_req = {"note": note, "who": self.cfg.get("name") or "", "done": done}
+        return True
+
+    def local_dump(self, note):
+        def done(res, err=None):
+            if res:
+                path = save_dump(*res)
+                self.store.note(f"Speicherabzug gespeichert: daten\\diagnose\\abzuege\\{os.path.basename(path)}")
+            else:
+                self.store.note(f"Speicherabzug ging nicht: {err}")
+        return self._dump(note, done)
+
+    def partner_dump(self, req, host, code, name):
+        """Mitspieler: der Host hat einen Abzug angefordert -> machen und an den Host schicken."""
+        import base64
+        self.log("Der Host hat einen Speicherabzug angefordert – wird erstellt und geschickt …")
+
+        def done(res, err=None):
+            def upload():
+                body = {"code": code, "name": name}
+                if res:
+                    body.update(file=res[0], data=base64.b64encode(res[1]).decode("ascii"))
+                else:
+                    body["error"] = err or "Spiel nicht verbunden"
+                try:
+                    req_ = urllib.request.Request(f"http://{host}:{self.port}/api/dump_upload",
+                                                  json.dumps(body).encode("utf-8"), {"Content-Type": "application/json"})
+                    urllib.request.urlopen(req_, timeout=120).read()
+                    self.log("Speicherabzug an den Host geschickt.")
+                except Exception as e:
+                    self.log(f"Speicherabzug konnte nicht geschickt werden ({e}).")
+            threading.Thread(target=upload, daemon=True).start()
+        if not self._dump(req.get("note", ""), done):
+            done(None, "Spiel bei ihm nicht verbunden")
+
+    @property
+    def game(self):
+        return self.watcher.status if self.watcher else "aus"
+
+    def follow_game(self, game):
+        """Mitspieler: der Host spielt jetzt ein anderes Spiel – mitwechseln (Emulator-Anbindung neu starten)."""
+        self.log(f"Der Host spielt jetzt {GAMEDATAS[game]['title']} – wechsle mit. "
+                 f"Bitte das Spiel auch im Emulator laden.")
+        self.cfg["game"] = game
+        try:
+            st = load_settings()
+            st["game"] = game
+            save_settings(st)
+        except Exception:
+            pass
+        if self.watcher:
+            self.watcher.stop_ev.set()
+            self.watcher = GameWatcher(self._send, self.profiles(), pid=self.cfg.get("pid"), emu_name=self.cfg.get("emu"),
+                                       log=self.log, only_game=game)
+            self.watcher.start()
+
+    def stop(self):
+        """Tracker beenden, ohne das Programm zu schließen (zurück zur Spielauswahl)."""
+        self.stop_ev.set()
+        if self.watcher:
+            self.watcher.stop_ev.set()
+        if self.srv:
+            try:
+                self.srv.shutdown()
+                self.srv.server_close()
+            except Exception:
+                pass
+        if self.store:
+            try:
+                with self.store.lock:
+                    self.store.save()
+            except Exception:
+                pass
+        self.log("Tracker beendet – zurück zur Spielauswahl.")
+
+
+def load_settings():
+    try:
+        return json.load(open(SETTINGS_FILE, encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_settings(cfg):
+    try:
+        json.dump(cfg, open(SETTINGS_FILE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    except OSError:
+        pass
+
+
+def main():
+    if len(sys.argv) == 1 or set(sys.argv[1:]) <= {"--fenster", "--kein-browser", "--browser"}:
+        import launcher
+        launcher.run()
+        return
+    ap = argparse.ArgumentParser(description="Soul-Link-Tracker für Pokémon Platin (melonDS)")
+    ap.add_argument("mode", choices=["host", "join", "solo"],
+                    help="host = Run starten, join = beim Host mitmachen, solo = normaler Nuzlocke allein")
+    ap.add_argument("--name", required=True, help="dein Spielername")
+    ap.add_argument("--host", help="IP des Hosts (nur bei join)")
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT)
+    ap.add_argument("--code", default="", help="Raum-Code (beide gleich), schützt vor fremden Eingaben")
+    ap.add_argument("--run", default=None, help="Speicherdatei des Runs (Standard: soullink_run.json bzw. nuzlocke_solo.json)")
+    ap.add_argument("--rom", help="eure (randomisierte) ROM, damit die Typen stimmen (braucht: pip install ndspy)")
+    ap.add_argument("--pid", type=int, help="Prozess-ID des Emulators (falls automatisch nicht gefunden)")
+    ap.add_argument("--emu", help="Teil des Prozessnamens, falls nicht melonDS (z. B. 'desmume')")
+    ap.add_argument("--no-game", action="store_true", help="nur Oberfläche/Server, kein Spiel auslesen")
+    a = ap.parse_args()
+    cfg = {"mode": a.mode, "name": a.name, "host": a.host, "port": a.port, "code": a.code, "run": a.run,
+           "rom": a.rom, "pid": a.pid, "emu": a.emu}
+    try:
+        sess = Session(cfg).start(with_game=not a.no_game)
+    except RuntimeError as e:
+        ap.error(str(e))
+    last = None
+    while True:
+        if sess.game != last:
+            print("Spiel:", sess.game)
+            last = sess.game
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SoulLink Tracker</title>
+<style>
+:root{--bg:#0b0d14;--bar:#11141e;--side:#0f121b;--card:#141826;--card2:#1b2031;--line:#20263a;--line2:#1e2333;--ink:#e7e9f2;--mute:#8a93ad;--mute2:#667;
+ --red:#e2445c;--ok:#3ddc84;--okd:#173326;--okt:#5be39b;--warn:#f2c94c;--bad:#ff5a6e;--badd:#3a1a20;--badt:#ff7a8a;--gold:#e8b84a}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:Inter,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+.app{display:grid;grid-template-rows:48px 1fr;height:100%}
+/* Kopfzeile */
+.tbtn.upd{background:#3a2f0c;border-color:#6b5414;color:#f2d27a;font-weight:700}
+.top{display:flex;align-items:center;gap:10px;padding:0 16px;background:var(--bar);border-bottom:1px solid var(--line2);font-size:13px;min-width:0}
+.logo{display:flex;gap:9px;align-items:center;font-weight:700;letter-spacing:.3px;font-size:14px;white-space:nowrap}
+.logo i{width:18px;height:18px;border-radius:50%;background:linear-gradient(var(--red) 50%,#fff 50%);box-shadow:0 0 0 1px #555,inset 0 0 0 1px #0004}
+.chip{padding:5px 11px;border-radius:99px;background:#1a1f2e;color:#aab;font-size:12px;white-space:nowrap;border:0}
+.chip b{color:#fff}
+.frd{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.frd b.ok{color:var(--ok)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#555c72;margin-right:6px;vertical-align:1px}
+.dot.on{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.mid{background:var(--gold)}
+.sp{flex:1}
+.tbtn{background:#1a1f2e;border:1px solid var(--line);border-radius:8px;padding:6px 12px;font-size:12px;color:#cdd}
+.tbtn:hover{background:#232a3e}
+.tbtn.red{border-color:#5a2230;color:#ffb3bf}
+/* Gerüst */
+.body{display:grid;grid-template-columns:200px minmax(0,1fr) 330px;min-height:0}
+.body.noaside{grid-template-columns:200px minmax(0,1fr)}
+nav{background:var(--side);border-right:1px solid var(--line2);padding:14px 10px;display:flex;flex-direction:column;gap:3px}
+nav button{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:9px;color:#9aa3bd;font-size:14px;background:none;border:0;text-align:left}
+nav button:hover{background:#161b29;color:#dfe3f0}
+nav button.on{background:#1c2234;color:#fff}
+nav button i{width:16px;height:16px;border-radius:4px;background:#2a3147;flex:none;display:grid;place-items:center;font-style:normal;font-size:10px}
+nav button.on i{background:var(--red)}
+nav .cnt{margin-left:auto;font-size:11px;color:var(--mute)}
+nav .foot{margin-top:auto;font-size:11px;color:var(--mute2);padding:8px 12px;line-height:1.5}
+main{padding:18px 22px;overflow:auto;min-width:0}
+aside{background:var(--side);border-left:1px solid var(--line2);padding:18px 16px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+h2.sec{font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:#7b84a0;margin:18px 0 10px;display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:600}
+h2.sec:first-child{margin-top:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.sub{color:var(--mute);font-size:12px}
+.empty{padding:22px 16px;color:var(--mute);background:var(--card);border:1px dashed var(--line);border-radius:12px;line-height:1.5}
+/* Meldungen */
+.alerts{display:grid;gap:8px;margin-bottom:14px}
+.alerts:empty{display:none}
+.al{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:11px 14px;border-radius:12px;background:#1d1a10;border:1px solid #5a4a12;font-size:13px}
+.al.q{background:#141c30;border-color:#2c3f6b}.al.bad{background:var(--badd);border-color:#6b2433}
+.al span{flex:1 1 260px}
+#toast{position:fixed;right:18px;bottom:18px;display:grid;gap:8px;z-index:30;max-width:420px}
+/* Spielerkarten */
+.players{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.players.solo{grid-template-columns:1fr}
+.pl{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
+.pl h3{font-size:15px;display:flex;align-items:center;gap:8px;min-width:0}
+.pl h3 small{font-weight:500;color:var(--mute);font-size:12px;white-space:nowrap}
+.tag{margin-left:auto;font-size:11px;padding:3px 8px;border-radius:6px;white-space:nowrap;border:0;font-weight:600}
+.tag.ok{background:var(--okd);color:var(--okt)}.tag.warn{background:var(--badd);color:var(--badt)}
+.stats{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:10px;font-size:12px;color:var(--mute);align-items:center}
+.stats b{color:#fff;font-size:14px}
+.badges{display:flex;gap:5px}.badges span{width:14px;height:14px;border-radius:50%;border:2px solid #3a4260}
+.badges span.g{background:var(--gold);border-color:var(--gold)}
+.badges span.h{border-color:var(--gold)}
+.badges button.bd{width:14px;height:14px;border-radius:50%;border:2px solid #3a4260;background:none;padding:0;cursor:pointer}
+.badges button.bd:hover{border-color:var(--gold)}.badges button.bd.g{background:var(--gold);border-color:var(--gold)}
+.badges button.bd.h,.badges span.h{background:linear-gradient(90deg,var(--gold) 50%,transparent 50%);border-color:var(--gold)}
+.duobar{display:flex;align-items:center;gap:18px;margin-bottom:14px;font-size:12px;color:var(--mute)}.duobar b{color:#fff;font-size:15px}
+.breg{display:flex;flex-direction:column;align-items:flex-start;gap:3px}.rtabs{display:flex;gap:2px}.rtab{font:inherit;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut,#8a93ad);background:none;border:0;padding:0 6px 0 0;cursor:pointer;opacity:.55}.rtab.on{opacity:1;color:var(--text,#e8ecf5)}.rtab:hover{opacity:1}
+.breg small{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut,#8a93ad)}
+.duobar .badges span,.duobar .badges button.bd{width:18px;height:18px}
+.badges .bi,.badges button.bd.bi,.duobar .badges .bi{width:24px;height:24px;border:0;border-radius:0;background:none;padding:0;display:grid;place-items:center;position:relative}
+.duobar .badges{gap:7px}.duobar .badges .bi{width:32px;height:32px}.badges .bi img{max-width:100%;max-height:100%}
+.badges span.bi,.badges button.bd.bi{background:none!important;border:0!important;border-radius:0}
+.badges .bi.m img{opacity:.3;filter:grayscale(1) brightness(.75)}.badges .bi.h img{opacity:.55;filter:saturate(.5)}
+.badges .bi.h:after{content:"";position:absolute;right:-1px;bottom:-1px;width:8px;height:8px;border-radius:50%;background:var(--gold);border:2px solid var(--card)}
+.badges button.bd.bi:hover img{opacity:1;filter:none}
+.vlist{margin-top:10px;display:grid;gap:4px;font-size:12px;background:#24131a;border:1px solid #5a2230;border-radius:9px;padding:8px 10px}
+.vlist em{color:var(--mute);font-style:normal}
+.chal{margin-top:8px;font-size:12px;color:var(--warn);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+/* Paare */
+.pair{display:grid;grid-template-columns:minmax(0,1fr) 130px minmax(0,1fr);align-items:center;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c,#444);border-radius:12px;margin-bottom:9px;padding:6px 12px;min-height:72px}
+.pair.solo{grid-template-columns:minmax(0,1fr) 130px}
+.pair.dead{filter:grayscale(1);opacity:.55}
+.mon{display:flex;align-items:center;gap:10px;min-width:0}
+.mon.r{flex-direction:row-reverse;text-align:right}
+.mon .pic{width:56px;height:56px;background:var(--card2);border-radius:10px;flex:none;display:grid;place-items:center;position:relative}
+.mon .pic img{width:56px;height:56px;image-rendering:pixelated}
+.mon.box .pic{opacity:.55}
+.mon .n{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mon .l{font-size:12px;color:var(--mute);white-space:nowrap}
+.mon .info{min-width:0;flex:1}
+.hp{height:6px;width:min(160px,100%);background:#262c40;border-radius:3px;margin-top:5px;overflow:hidden}
+.mon.r .hp{margin-left:auto}
+.hp i{display:block;height:100%;background:var(--ok);border-radius:3px}
+.hp i.y{background:var(--warn)}.hp i.r{background:var(--bad)}.hp i.u{background:#555c72}
+.hpt{font-size:11px;color:var(--mute);margin-top:2px}
+.st{font-size:10px;padding:1px 5px;border-radius:4px;background:#4a3a10;color:var(--warn);margin-left:6px;font-weight:700;vertical-align:1px}
+.st.box{background:#232a3e;color:#aab}.st.dead{background:var(--badd);color:var(--badt)}.st.fight{background:#132a20;color:var(--okt)}
+.link{text-align:center;font-size:11px;color:var(--mute);line-height:1.3;padding:0 4px;overflow:hidden}
+.link .ch{font-size:18px;color:var(--c,#888)}
+.ghost{color:var(--mute2);font-size:12px;font-style:italic}
+/* Live */
+.live{border-color:#2f6b4c;background:linear-gradient(180deg,#132a20,var(--card))}
+.live.gold{border-color:#7a6620;background:linear-gradient(180deg,#2a2410,var(--card))}
+.live.idle{border-color:var(--line);background:var(--card)}
+.live .k{font-size:11px;color:var(--okt);text-transform:uppercase;letter-spacing:1px;font-weight:600}
+.live.idle .k{color:var(--mute)}.live.gold .k{color:var(--gold)}
+.live .big{display:flex;gap:12px;align-items:center;margin:10px 0}
+.live .big .pic{width:72px;height:72px;background:#0e1a14;border-radius:12px;display:grid;place-items:center;flex:none}
+.live .big img{width:72px;height:72px;image-rendering:pixelated}
+.live .nm{font-weight:700;font-size:17px}
+.verdict{background:var(--ok);color:#06240f;font-weight:700;text-align:center;padding:9px;border-radius:8px;font-size:14px}
+.live.gold .verdict{background:var(--gold);color:#2a2000}
+.row{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--mute);padding:6px 0;border-top:1px solid var(--line2)}
+.row b{color:var(--ink);font-weight:500;text-align:right}
+.here{display:grid;gap:6px;margin-top:10px}
+.here label{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:1px}
+.boxg{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:8px}
+.boxg span{aspect-ratio:1;background:var(--card2);border-radius:6px;display:grid;place-items:center;overflow:hidden}
+.boxg img{width:100%;image-rendering:pixelated}
+.boxg span.d{opacity:.3;filter:grayscale(1)}
+/* Formulare */
+select,input[type=search],input[type=text],input[type=password]{background:#0f1320;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:13px;width:100%;min-width:0}
+select:focus,input:focus{outline:2px solid #3d4b78;outline-offset:0}
+.btn{background:#1a1f2e;border:1px solid var(--line);border-radius:8px;padding:6px 11px;font-size:12px;white-space:nowrap}
+.btn:hover{background:#232a3e}
+.btn.pri{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+.btn.pri:hover{filter:brightness(1.1)}
+.btn.dng{border-color:#6b2433;color:#ffb3bf}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.fchip{background:#161b29;border:1px solid var(--line);border-radius:99px;padding:4px 11px;font-size:12px;color:#aab}
+.fchip.on{background:#2a1820;border-color:var(--red);color:#fff}
+/* Tabelle Gebiete */
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#7b84a0;text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-weight:600}
+td{padding:8px 12px;border-bottom:1px solid var(--line2);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+.ent{display:flex;align-items:center;gap:8px}
+.ent img{width:40px;height:40px;image-rendering:pixelated;margin:-6px 0}
+.ent .t{font-weight:500}.ent .s{font-size:11px;color:var(--mute)}
+.ent.dead{opacity:.5;filter:grayscale(1)}
+.ph{color:var(--mute2);font-style:italic;font-size:12px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c,transparent);border:1px solid #3a4260;margin-right:8px;vertical-align:-1px}
+.stt{font-size:11px;padding:3px 8px;border-radius:99px;background:#1f2536;color:#aab;white-space:nowrap}
+.stt.verbunden{background:var(--okd);color:var(--okt)}.stt.tot{background:var(--badd);color:var(--badt)}
+.stt.wartet,.stt.laufend{background:#2a2410;color:var(--warn)}.stt.verpasst{background:#24131a;color:#d58}
+.phrow td{opacity:.75}
+.menu{display:grid;gap:8px;padding:6px 0}
+.menu .r{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.menu .r>b{min-width:90px}
+.menu select{width:auto;max-width:240px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.form{display:grid;gap:10px}
+.form label{display:grid;gap:4px;font-size:12px;color:var(--mute)}
+/* Details */
+.dgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.dgrid.solo{grid-template-columns:1fr}
+.dcol h3{font-size:14px;margin-bottom:8px}
+.dmon{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c,#444);border-radius:12px;padding:12px;margin-bottom:10px;display:grid;gap:8px}
+.dmon.dead{filter:grayscale(1);opacity:.6}
+.dhead{display:flex;gap:10px;align-items:center}
+.dhead img{width:56px;height:56px;image-rendering:pixelated;background:var(--card2);border-radius:10px}
+.dhead .t{font-weight:600}.dhead .s{font-size:12px;color:var(--mute)}
+.kv{font-size:12px;color:var(--mute)}.kv b{color:var(--ink);font-weight:500}
+table.stats{display:table;background:none;border:0;font-size:12px;margin-top:8px}
+table.stats th,table.stats td{padding:3px 8px;border-bottom:1px solid var(--line2)}
+table.stats tr.up td:first-child,table.stats tr.up td:last-child{color:var(--bad);font-weight:600}
+table.stats tr.dn td:first-child,table.stats tr.dn td:last-child{color:#6aa8ff;font-weight:600}
+table.stats .iv31{color:var(--okt);font-weight:600}table.stats .iv0{color:var(--bad)}
+table.stats tr.sum td{color:var(--mute)}
+.moves{display:flex;flex-wrap:wrap;gap:6px}.moves span{background:var(--card2);border-radius:6px;padding:3px 8px;font-size:12px}.moves em{color:var(--mute);font-style:normal;margin-left:6px}
+.evo{font-size:12px;display:grid;gap:2px}.evo .soon{color:var(--okt)}.evo .capover{color:var(--bad)}
+.toggles{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--mute);text-transform:none;letter-spacing:0;font-weight:400}
+.toggles label{display:flex;gap:5px;align-items:center;cursor:pointer}
+/* Dialog */
+.modal{position:fixed;inset:0;background:#000a;display:grid;place-items:center;z-index:40}
+.dlg{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;width:min(560px,92vw);max-height:84vh;overflow:auto}
+.dlg h3{font-size:17px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.dlg ol{padding-left:20px;display:grid;gap:7px;font-size:13px;line-height:1.45}
+.runline{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line2)}
+@media(max-width:1150px){.body{grid-template-columns:64px minmax(0,1fr) 300px}.body.noaside{grid-template-columns:64px minmax(0,1fr)}nav button span,nav .cnt,nav .foot{display:none}nav button{justify-content:center}}
+@media(max-width:860px){.body,.body.noaside{grid-template-columns:minmax(0,1fr)}nav{flex-direction:row;overflow:auto;border-right:0;border-bottom:1px solid var(--line2);padding:6px}aside{border-left:0}body{overflow:auto}.app{height:auto}.players,.dgrid{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}.pair{grid-template-columns:minmax(0,1fr) 70px minmax(0,1fr)}}
+.tt{border-collapse:separate;border-spacing:2px;font-size:12px;margin-top:6px}
+.tt th,.tt td{width:34px;height:28px;text-align:center;padding:0;border-radius:5px}
+.tt td{background:#151a28;color:#6b7490;font-weight:600}
+.tt td.x2{background:#1f5f3a;color:#c9f7da}.tt td.x5{background:#5c2330;color:#ffc9d2}.tt td.x0{background:#0b0d14;color:#ff8da1;outline:1px solid #3a2030}
+.tt th.ty{writing-mode:vertical-rl;transform:rotate(180deg);height:70px;width:34px;font-weight:600;cursor:pointer}
+.tt th.tl{text-align:right;padding-right:8px;width:auto;white-space:nowrap;font-weight:600;cursor:pointer}
+.tt .chipT{display:inline-block;padding:2px 8px;border-radius:6px;color:#fff;font-size:11.5px;text-shadow:0 1px 1px #0006}
+.tt tr:hover td,.tt td.hc{filter:brightness(1.35)}.tt .sel td{box-shadow:inset 0 0 0 2px var(--gold)}
+.tt td.selc{box-shadow:inset 0 0 0 2px var(--gold)}
+.ttleg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut,#8a93ad);margin:6px 0 2px}
+.ttleg b{display:inline-block;width:22px;height:16px;border-radius:4px;vertical-align:-3px;margin-right:5px}
+</style>
+</head>
+<body>
+<div class="app">
+ <div class="top">
+  <button class="tbtn" id="backbtn" hidden title="Tracker beenden und zur Spielauswahl zurück – das Fenster bleibt offen">← Spiel wechseln</button>
+  <div class="logo"><i></i>SoulLink Tracker</div>
+  <span class="chip" id="runchip">Lädt …</span>
+  <span class="chip" id="emuchip"></span>
+  <span class="chip" id="partnerchip" hidden></span>
+  <div class="sp"></div>
+  <button class="tbtn upd" id="updbtn" hidden></button>
+  <button class="tbtn" data-dlg="rules">ⓘ Regeln</button>
+  <button class="tbtn red" id="newrunbtn" data-dlg="newrun" hidden>Neuer Run</button>
+ </div>
+ <div class="body" id="body">
+  <nav id="nav"></nav>
+  <main id="main"></main>
+  <aside id="aside"></aside>
+ </div>
+</div>
+<div id="toast" role="alert" aria-live="assertive"></div>
+<div class="modal" id="dlg_rules" hidden><div class="dlg" role="dialog" aria-modal="true"><h3>Regeln <button class="btn" data-dlg="">✕</button></h3><ol id="ruleslist"></ol></div></div>
+<div class="modal" id="dlg_newrun" hidden><div class="dlg" role="dialog" aria-modal="true"><h3>Neuen Run starten? <button class="btn" data-dlg="">✕</button></h3>
+ <p id="newruntxt" style="font-size:13px;line-height:1.5;margin-bottom:14px"></p>
+ <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-dlg="">Abbrechen</button><button class="btn pri" data-run="new">Ja, neuen Run starten</button></div></div></div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let G={species:[],locations:[]},S=null,RUNS={manage:false,archived:[]};
+const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let page=store.get('v2_page','team'),filter='alle',openRow=null,bankOpen=null,teamOpen=null;
+let DV=Object.assign({wesen:true,freund:true,iv:true,ev:true,wert:true,att:false,evo:true,extra:false},store.get('v2_detail',{}));
+
+/* ---------- Grundlagen ---------- */
+const SPR={platin:'versions/generation-iv/platinum/',b2:'versions/generation-v/black-white/'};
+const sprite=sp=>`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${SPR[G.game]||''}${sp}.png`;
+const img=sp=>sp>0?`<img alt="" loading="lazy" src="${sprite(sp)}" onerror="this.style.visibility='hidden'">`:'';
+const spName=sp=>G.species[sp]||('#'+sp);
+const RES={gefangen:'gefangen',besiegt:'besiegt',geflohen:'geflohen',gegner_geflohen:'Gegner geflohen',verloren:'verloren',laufend:'im Kampf',unterwegs:'streift umher',unbekannt:'unbekannt',unentschieden:'unentschieden'};
+const STAT_SL={verbunden:'verbunden',wartet:'wartet auf Partner',laufend:'Kampf läuft',verpasst:'verpasst',tot:'tot'};
+const STAT_SOLO={verbunden:'gefangen',wartet:'offen',laufend:'Kampf läuft',verpasst:'verpasst',tot:'tot'};
+const STAT=()=>S&&S.solo?STAT_SOLO:STAT_SL;
+const PAL_TEAM=['#e5484d','#3e8ef7','#a35cf0','#f5a524','#30a46c','#e054a8'];
+const PAL_REST=['#14b8c4','#c2a37a','#8fd14f','#7b8cff','#ff8a65','#d4c22a','#b0bec5','#ad7bd6'];
+const SLOTS=()=>S&&S.solo?['p1']:['p1','p2'];
+let PCOL={};
+function code(){const m=location.hash.match(/code=([^&]*)/);if(m){store.set('sl_code',decodeURIComponent(m[1]));history.replaceState(null,'',location.pathname)}return store.get('sl_code','')}
+code();
+function eggName(l){const g=(G.egg_givers||{})[l];return g?(g.startsWith('Ei')?g:'Ei von '+g):(G.locations[l]?'Ei ('+G.locations[l]+')':'Ei')}
+function locName(l){return l==null?'–':l===-1?'Starter':l>=200000?((G.locations[l-200000]||'').trim()&&l>200000?'Geschenk ('+G.locations[l-200000]+')':'Geschenk'):l>=100000?eggName(l-100000):l>=2000?'Umherstreifer':l>=1000?(G.locations[l-1000]??'')+' (Static)':(G.locations[l]??`Gebiet ${l}`)}
+function areaOf(pid){for(const a of S.areas)for(const k of ['p1','p2'])if(a[k]&&a[k].pid===pid)return {a,slot:k,e:a[k],other:k==='p1'?'p2':'p1',partner:a[k==='p1'?'p2':'p1']};
+  for(const a of S.areas){const x=(a.extra||[]).find(x=>x.pid===pid);if(x)return {a,e:x,extra:true,note:x.note||'zählt nicht'}}return null}
+function inTeam(k,pid){return (S.players[k]?.team||[]).find(m=>m.pid===pid)}
+function inBox(k,pid){return (S.players[k]?.box||[]).find(m=>m.pid===pid)}
+function buildColors(){PCOL={};let i=0,j=0;
+  const live=S.areas.filter(a=>a.status==='verbunden'||(S.solo&&a.p1&&a.p1.result==='gefangen'&&!a.p1.dead));
+  const t=a=>['p1','p2'].some(k=>a[k]&&inTeam(k,a[k].pid));
+  for(const a of live.filter(t).sort((x,y)=>x.order-y.order))PCOL[a.label]=PAL_TEAM[i++%PAL_TEAM.length];
+  for(const a of live.filter(a=>!t(a)).sort((x,y)=>x.order-y.order))PCOL[a.label]=PAL_REST[j++%PAL_REST.length]}
+const colOf=a=>a&&PCOL[a.label]||'#3a4260';
+function online(p){return p&&p.connected!==false&&(S.now-p.seen)<12}
+function reach(p){return p&&(S.now-p.seen)<12}   // Tracker meldet sich, Spiel evtl. noch nicht erkannt
+function dotCls(p){return online(p)?'on':reach(p)?'mid':''}
+let FLASH=[];
+function flash(t){FLASH.push({t,until:Date.now()+6000});renderToast();setTimeout(renderToast,6100)}
+function renderToast(){FLASH=FLASH.filter(f=>f.until>Date.now());$('toast').innerHTML=FLASH.map(f=>`<div class="al bad"><span><b>Hat nicht geklappt:</b> ${esc(f.t)}</span></div>`).join('')}
+async function post(action){
+  try{const j=await (await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:store.get('sl_code',''),me:ME,action})})).json();
+    if(j.error)flash(j.error)}catch(e){flash('Host nicht erreichbar.')}
+  load()}
+function hpBar(m){if(m.hp==null||!m.maxhp)return `<div class="hp"><i class="u" style="width:100%"></i></div><div class="hpt">KP ?</div>`;
+  const p=Math.round(100*m.hp/m.maxhp);return `<div class="hp"><i class="${p<=20?'r':p<=50?'y':''}" style="width:${p}%"></i></div><div class="hpt">${m.hp} / ${m.maxhp}</div>`}
+function statusTxt(st){if(!st)return '';if(st&7)return 'SLF';if(st&128)return 'GIF';if(st&8)return 'GIF';if(st&16)return 'BRT';if(st&32)return 'GFR';if(st&64)return 'PAR';return ''}
+
+/* ---------- Navigation ---------- */
+const PAGES=[['team','Team','◆'],['gebiete','Gebiete','▤'],['box','Box','▦'],['friedhof','Friedhof','✝'],['details','Details','≡'],['typen','Typen','◈'],['run','Run','↻']];
+function renderNav(){const c=S.counts||{};const cnt={gebiete:S.areas.length||'',friedhof:c.tot||''};
+  $('nav').innerHTML=PAGES.map(([k,l,ic])=>`<button class="${page===k?'on':''}" data-page="${k}" title="${l}"><i>${ic}</i><span>${l}</span>${cnt[k]?`<span class="cnt">${cnt[k]}</span>`:''}</button>`).join('')+
+    `<div class="foot">${esc(S.solo?'Nuzlocke':'Soul Link')} · ${esc(G.title?'Pokémon '+G.title:'')}<br>Version 2</div>`}
+function renderTop(){
+  const cur=RUNS.current;$('runchip').innerHTML=`<b>${cur&&cur.nr?'Run '+cur.nr:'Run'}</b> · Pokémon ${esc(G.title||'?')} · ${GEN6.includes(G.game)?'3DS':GBA.includes(G.game)?'GBA':'DS'}`;
+  const emu=GEN6.includes(G.game)?'Azahar':GBA.includes(G.game)?'mGBA':'melonDS';
+  const anyOn=SLOTS().some(k=>online(S.players[k]));
+  const pl=SLOTS().map(k=>S.players[k]).filter(Boolean);
+  const half=!anyOn&&pl.find(p=>reach(p)&&p.info);
+  $('emuchip').innerHTML=anyOn?`<span class="dot on"></span>${emu} verbunden – im Spiel`:half?`<span class="dot mid"></span>${esc(half.info)}`:`<span class="dot bad"></span>Warte auf ${emu}`;
+  $('emuchip').title=pl.map(p=>`${p.name}: ${online(p)?'im Spiel':reach(p)?(p.info||'Tracker verbunden, Spiel noch nicht erkannt'):'offline'}`).join('\n');
+  const pc=$('partnerchip');
+  if(S.solo){pc.hidden=true}else{pc.hidden=false;const ps=SLOTS().map(k=>S.players[k]).filter(Boolean);
+    pc.innerHTML=ps.length<2?'<span class="dot"></span>Warte auf Partner':ps.map(p=>`<span class="dot ${dotCls(p)}" title="${online(p)?'im Spiel':reach(p)?esc(p.info||'Tracker verbunden, sein Spiel wird gerade nicht gelesen'):'offline'}"></span>${esc(p.name)}`).join(' &nbsp;')}
+  $('newrunbtn').hidden=!RUNS.manage;
+  document.title=`SoulLink Tracker · ${cur&&cur.nr?'Run '+cur.nr:''}`}
+
+/* ---------- Meldungen ---------- */
+function alertsHtml(){let h='';
+  if(S.new_save){const n=esc(S.new_save.name);
+    h+=`<div class="al q"><span><b>Neuer Spielstand bei ${n} erkannt</b> (andere Trainer-ID als in diesem Run). Bis du entscheidest, trägt der Tracker für ${n} nichts ein.</span>
+      ${RUNS.manage?'<button class="btn pri" data-dlg="newrun">Neuen Run starten</button>':''}<button class="btn" data-act="samesave">Ist derselbe Run</button></div>`}
+  if(S.gameover)h+=`<div class="al bad"><span><b>Game Over:</b> ${esc(S.players[S.gameover.slot]?.name)} hat einen Kampf verloren. Nach Nuzlocke-Regeln ist der Run vorbei.</span><button class="btn" data-act="gameover">Weiterspielen</button></div>`;
+  for(const pr of S.prompts){
+    if(pr.kind==='shiny'){const nm=esc(pr.mon.nick||spName(pr.mon.species));const ot=pr.slot==='p1'?'p2':'p1';
+      const opts=(pr.cands||[]).map(l=>{const a=S.areas.find(x=>x.label===l);if(!a)return '';const e=a[pr.slot],o=a[ot];
+        return `<option value="${l}">${esc(a.name)}: ${esc(e?e.name:'?')}${o&&!S.solo?' + '+esc(o.name):''}</option>`}).join('');
+      const own=S.solo||(S.players[pr.slot]?.name||'').toLowerCase()===ME;
+      if(!own){h+=`<div class="al q shiny"><span>✨ <b>${esc(S.players[pr.slot]?.name)}</b> hat ein Shiny gefangen: <b>${nm}</b> und entscheidet gerade, welches Paar es ersetzt.</span></div>`;continue}
+      h+=`<div class="al q shiny"><span>✨ <b>${esc(S.players[pr.slot]?.name)}</b> hat ein Shiny gefangen: <b>${nm}</b>. Welches Paar soll es ersetzen?</span>
+        <select data-prsel="${esc(pr.id)}" style="width:auto;max-width:260px">${opts}</select>
+        <button class="btn pri" data-pr="${esc(pr.id)}" data-d="swap">Ersetzen</button><button class="btn" data-pr="${esc(pr.id)}" data-d="keep">Nicht tauschen</button></div>`;continue}
+    const eggo=Object.entries(G.egg_givers||{}).map(([l,g])=>`<option value="${100000+(+l)}">${esc(g.startsWith('Ei')?g:'Ei von '+g)}</option>`).join('');
+    h+=`<div class="al q"><span><b>${esc(S.players[pr.slot]?.name)}</b> hat <b>${esc(pr.mon.nick||spName(pr.mon.species))}</b> ohne Wildkampf bekommen (Geschenk, Ei, Tausch?).</span>
+      <select data-prsel="${esc(pr.id)}" style="width:auto;max-width:220px">${locOpts(pr.label)}${eggo?`<optgroup label="Eier">${eggo}</optgroup>`:''}</select>
+      <button class="btn pri" data-pr="${esc(pr.id)}" data-d="count">Als Begegnung zählen</button><button class="btn" data-pr="${esc(pr.id)}" data-d="known">Ignorieren</button></div>`}
+  return h?`<div class="alerts">${h}</div>`:''}
+
+/* ---------- Team ---------- */
+function playerCard(k){const p=S.players[k];
+  if(!p)return `<div class="pl"><h3><span class="dot"></span>${S.solo?'Wartet auf dein Spiel':'Wartet auf Spieler '+(k==='p1'?1:2)}</h3><div class="sub" style="margin-top:8px;line-height:1.5">${k==='p1'||S.solo?'Emulator starten und Spielstand laden – der Tracker erkennt das Spiel von selbst.':'Dein Partner startet den Tracker mit „Beitreten“.'}</div></div>`;
+  const v=p.violations||[];const cap=p.cap;
+  const nb=cap?cap.badges:0;const other=S.players[k==='p1'?'p2':'p1'];const ob=other&&other.cap?other.cap.badges:nb;
+  const manual=GEN6.includes(G.game)&&!(cap&&cap.auto);
+  const badges=hgReg(cap)!=null?regBadges([cap]):cap?`<div class="badges${manual?' man':''}" title="${manual?'Orden: zum Eintragen anklicken':nb+' Orden'}">${Array.from({length:cap.n||8},(_,i)=>{const bi=BADGE_SET[G.game||'platin']?(i<nb?' bi':' bi m'):'';return manual?`<button class="bd${i<nb?' g':''}${bi}" data-badge="${k}|${i+1===nb?i:i+1}" aria-label="${i+1} Orden">${bimg(i,i<nb)}</button>`:`<span class="${i<nb?'g':''}${bi}">${bimg(i,i<nb)}</span>`}).join('')}</div>`:'';
+  const role=S.solo?'':k==='p1'?'Host':'Partner';
+  return `<div class="pl"><h3><span class="dot ${dotCls(p)}"></span>${esc(p.name)} <small>${role}</small>
+    ${v.length?`<button class="tag warn" data-vio="${k}">⚠ ${v.length===1?esc(v[0].t||v[0]):v.length+' Regelverstöße'}</button>`:`<span class="tag ok">Alles regelkonform</span>`}</h3>
+    <div class="stats">${S.solo?badges:''}${cap&&S.solo?`<span>Level-Cap <b>${esc(cap.rest)}/${esc(cap.cap)}</b></span>`:''}<span title="Gestorben bei ${esc(p.name)} (ohne Seelenband-Tode)">Tode <b>${p.deaths||0}</b></span></div>
+    ${v.length>1||openVio===k?`<div class="vlist">${v.map(x=>`<div><b>${esc(x.t||x)}</b>${x.tip?` <em>→ ${esc(x.tip)}</em>`:''}</div>`).join('')}</div>`:''}
+    ${p.challenge===false?`<div class="chal">⏳ Challenge startet ${['e','hg','ss'].includes(G.game)?'mit den ersten Pokébällen':'nach dem ersten Rivalenkampf'} <button class="btn" data-startch="${k}">Jetzt starten</button></div>`:''}
+    ${p.tut===false?`<div class="chal">⏳ Fang-Tutorial noch nicht erkannt – wilde Begegnungen zählen noch nicht <button class="btn" data-tutdone="${k}">Tutorial erledigt</button></div>`:''}
+    ${p.tut===true&&p.tut_fresh?`<div class="chal">✓ Fang-Tutorial erkannt – wilde Begegnungen zählen</div>`:''}</div>`}
+let openVio=null;
+const GEN6=['x','y','or','as','us','um'];const GBA=['e','fr','lg'];
+const ME=(new URLSearchParams(location.search).get('me')||'').toLowerCase();
+let BACK=(()=>{const b=new URLSearchParams(location.search).get('back')||'';return /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(b)?b:'http://localhost:8766'})();
+// Die echte Adresse des Startfensters kennt der Tracker selbst (Port kann abweichen, wenn 8766 belegt war)
+fetch('/api/launcher').then(r=>r.json()).then(j=>{if(j&&j.url&&/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(j.url))BACK=j.url}).catch(()=>{});
+if(BACK){const bb=document.getElementById('backbtn');bb.hidden=false;bb.onclick=()=>{
+  const host=S&&!S.solo&&(S.players.p1?.name||'').toLowerCase()===ME;
+  if(confirm('Tracker beenden und zur Spielauswahl zurück?'+(host?'\n\nDu bist Host: Dein Mitspieler verliert solange die Verbindung, bis du wieder startest.':'')+'\n\nDer Run bleibt gespeichert.'))location.href=BACK+'/?stop=1'}}
+// Orden-Bilder werden wie die Pokémon-Bilder live von PokeAPI/sprites geladen (nicht im Repo)
+const KALOS=[43,44,45,46,47,48,49,50],HOENN=[17,18,19,20,21,22,23,24];
+const KANTO=[1,2,3,4,5,6,7,8];const JOHTO_KANTO=[9,10,11,12,13,14,15,16,1,2,3,4,5,6,7,8];
+const BADGE_SET={platin:[25,26,27,28,29,30,31,32],   // Sinnoh
+  b2:[34,35,36,37,38,39,41,42],                          // Basis, Toxin, Käfer, Blitz, Beben, Jet, Legenden, Wellen
+  x:KALOS,y:KALOS,or:HOENN,as:HOENN,e:HOENN,fr:KANTO,lg:KANTO,hg:JOHTO_KANTO,ss:JOHTO_KANTO};
+// HGSS: erst die 8 Johto-Orden, nach dem Sieg über Siegfried die 8 Kanto-Orden (mit Überschrift)
+function hgReg(c){return ['hg','ss'].includes(G.game)&&c&&c.mask!=null?(((c.mask&0xFF)===0xFF&&c.champ)?1:0):null}
+let HGVIEW=null;   // null = automatisch, 0 = Johto, 1 = Kanto (nur Anzeige, ändert den Cap nicht)
+function regBadges(cs,big){const auto=Math.max(...cs.map(hgReg));const r=HGVIEW??auto;const nm=r?'Kanto':'Johto';
+  const cells=Array.from({length:8},(_,i)=>{const n=cs.filter(c=>c.mask>>(r*8+i)&1).length;const cls=n===cs.length?'g':n?'h':'';
+    return `<span class="${cls} bi${cls==='g'?'':cls==='h'?' h':' m'}" title="${nm} ${i+1}. Orden">${bimg(r*8+i,!!cls)}</span>`}).join('');
+  const tab=(i,t)=>`<button type="button" class="rtab${r===i?' on':''}" data-hgview="${i===auto?'auto':i}" title="${t}-Orden anzeigen">${t}</button>`;
+  return `<div class="breg${big?' big':''}"><div class="rtabs">${tab(0,'Johto')}${tab(1,'Kanto')}</div><div class="badges">${cells}</div></div>`}
+function bimg(i,st){const b=BADGE_SET[G.game||'platin'];return b?`<img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/badges/${b[i]}.png" alt="${i+1}. Orden" loading="lazy">`:''}
+function duoBar(){
+  // Soul Link: Orden und Level-Cap einmal über beiden Spielern (Cap = der kleinere, halb = nur einer hat ihn)
+  const ps=['p1','p2'].map(k=>S.players[k]).filter(p=>p&&p.cap);if(!ps.length)return '';
+  const lo=Math.min(...ps.map(p=>p.cap.badges)),hi=Math.max(...ps.map(p=>p.cap.badges));
+  const cp=ps.reduce((a,p)=>p.cap.cap<a.cap.cap?p:a);const manual=GEN6.includes(G.game)&&!ps.every(p=>p.cap.auto);
+  const who=ps.filter(p=>p.cap.badges===hi).map(p=>p.name).join(' & ');
+  const dots=Array.from({length:ps[0].cap.n||8},(_,i)=>{const cls=i<lo?'g':i<hi?'h':'';
+    const tip=i<lo?`${i+1}. Orden – beide`:i<hi?`${i+1}. Orden – bisher nur ${who}`:`${i+1}. Orden`;
+    const bi=BADGE_SET[G.game||'platin']?(cls==='g'?' bi':cls==='h'?' bi h':' bi m'):'';const im=bimg(i,!!cls);
+    return manual?`<button class="bd ${cls}${bi}" data-badge="all|${i+1===lo&&lo===hi?i:i+1}" title="${esc(tip)} (klicken zum Eintragen)">${im}</button>`:`<span class="${cls}${bi}" title="${esc(tip)}">${im}</span>`}).join('');
+  const bar=ps.every(p=>hgReg(p.cap)!=null)?regBadges(ps.map(p=>p.cap),true):`<div class="badges${manual?' man':''}">${dots}</div>`;
+  return `<div class="pl duobar">${bar}<span title="Ein Pokémon darf Lv. ${esc(cp.cap.cap)} haben, alle anderen höchstens Lv. ${esc(cp.cap.rest)}">Level-Cap <b>${esc(cp.cap.rest)}/${esc(cp.cap.cap)}</b></span><span class="sub">${esc(['hg','ss'].includes(G.game)?'nächster Kampf: '+cp.cap.next:lo<8?'nächster Kampf: '+(lo+1)+'. Arena':cp.cap.next)}</span></div>`}
+function monSide(k,m,right,extraTag){if(!m)return `<div class="mon${right?' r':''}"><div class="info ghost">${extraTag||'–'}</div></div>`;
+  if(m.is_egg)return `<div class="mon${right?' r':''}"><div class="pic" style="font-size:28px">🥚</div><div class="info"><div class="n">Ei</div><div class="l">ungeschlüpft</div></div></div>`;
+  const where=inTeam(k,m.pid)?'':inBox(k,m.pid)?'box':'';
+  const st=statusTxt(m.status);
+  return `<div class="mon${right?' r':''}${where?' '+where:''}"><div class="pic">${img(m.species)}</div><div class="info">
+    <div class="n">${right&&st?`<span class="st">${st}</span> `:''}${right&&where?'<span class="st box">Box</span> ':''}${esc(m.nick||spName(m.species))}${!right&&where?' <span class="st box">Box</span>':''}${!right&&st?` <span class="st">${st}</span>`:''}${m.active?` <span class="st fight">Kampf</span>`:''}${m.hp===0?' <span class="st dead">K.O.</span>':''}</div>
+    <div class="l">${m.nick&&m.nick!==spName(m.species)?esc(spName(m.species))+' · ':''}Lv. ${esc(m.level)}</div>${hpBar(m)}</div></div>`}
+function teamRows(){
+  // Paarweise: jedes Team-Pokémon (beider Spieler) mit seinem Seelenband-Partner in einer Zeile
+  const rows=[],done=new Set();const ks=SLOTS();
+  const pick=(k,pid)=>inTeam(k,pid)||inBox(k,pid);
+  const order=[];for(const k of ks)for(const m of (S.players[k]?.team||[]))order.push([k,m]);
+  order.sort((x,y)=>{const a=areaOf(x[1].pid),b=areaOf(y[1].pid);return (a?a.a.order:1e8)-(b?b.a.order:1e8)});
+  for(const [k,m] of order){if(done.has(m.pid))continue;done.add(m.pid);
+    const x=areaOf(m.pid);
+    if(S.solo){rows.push({a:x&&!x.extra?x.a:null,an:x&&x.extra?x.a.name:null,l:m});continue}
+    let pm=null;if(x&&x.partner){pm=pick(x.other,x.partner.pid);if(pm)done.add(pm.pid)}
+    const l=k==='p1'?m:pm,r=k==='p1'?pm:m;
+    const ghost=x&&x.extra?'zählt nicht ('+x.note+')':x&&x.partner?(x.partner.dead?'tot':x.partner.result!=='gefangen'?'Partner: '+(RES[x.partner.result]||x.partner.result):''):x?'Partner fehlt noch':'keinem Gebiet zugeordnet';
+    rows.push({a:x&&!x.extra?x.a:null,an:x&&x.extra?x.a.name:null,l,r,ghostL:k==='p1'?'':ghost,ghostR:k==='p1'?ghost:''})}
+  return rows}
+function renderTeam(){
+  const ks=SLOTS();
+  let h=alertsHtml()+(S.solo?'':duoBar())+`<div class="players${S.solo?' solo':''}">${ks.map(playerCard).join('')}</div>`;
+  const rows=teamRows();
+  h+=`<h2 class="sec"><span>Team${S.solo?'':' · Seelenband-Paare'}</span><span>${rows.length} / 6</span></h2>`;
+  if(!rows.length)h+=`<div class="empty">Noch kein Team erkannt. Sobald der Tracker euer Spiel gefunden hat, erscheinen die Pokémon hier – paarweise nebeneinander.</div>`;
+  if(rows.length)h+=`<div class="sub" style="margin:-4px 0 8px">Auf ein Paar klicken für Details (Wesen, Werte, Entwicklung …).</div>`;
+  for(const r of rows){const c=colOf(r.a);const key=(r.l||r.r||{}).pid;const open=teamOpen===key;
+    h+=`<div class="pair${S.solo?' solo':''}${r.a&&r.a.status==='tot'?' dead':''}" style="--c:${c};cursor:pointer" data-trow="${key}">${monSide('p1',r.l,false,r.ghostL)}
+      <div class="link"><div class="ch">⛓</div>${esc(r.a?r.a.name:r.an||'ohne Gebiet')}</div>${S.solo?'':monSide('p2',r.r,true,r.ghostR)}</div>`;
+    if(open){const ms=S.solo?[['p1',r.l]]:[['p1',r.l],['p2',r.r]];
+      h+=`<div class="dgrid${S.solo?' solo':''}" style="margin:-2px 0 12px">${ms.map(([k,m])=>`<div>${m?monCard(m,S.players[k]?.cap?.cap):'<div class="empty">–</div>'}</div>`).join('')}</div>`}}
+  $('main').innerHTML=h}
+function liveCard(k){const p=S.players[k];if(!p)return '';
+  // Nur anzeigen, wenn die Begegnung gefangen werden darf (bzw. Shiny). Sonst nichts – außer das Gebiet
+  // ist bei X/Y unbekannt, dann die Auswahl von Hand.
+  const e=p.enc_now;const xy=GEN6.includes(G.game);let h='';
+  if(e&&(e.kind==='ja'||e.kind==='shiny')){const gold=e.kind==='shiny';
+    h=`<div class="card live${gold?' gold':''}"><div class="k">● ${esc(p.name)} · ${gold?'Shiny!':'Wilder Kampf'}</div>
+      <div class="big"><div class="pic">${img(e.species)}</div><div><div class="nm">${esc(e.name)}</div><div class="sub">Lv. ${esc(e.level)} · ${esc(e.area)}</div></div></div>
+      <div class="verdict">✓ ${esc(e.text)}</div>${e.tip?`<div class="sub" style="margin-top:8px">${esc(e.tip)}</div>`:''}</div>`}
+  if(xy&&p.label==null&&online(p)){const here=p.here;const b=p.battle;
+    h+=`<div class="card"><div class="here" style="margin-top:0"><label>${esc(p.name)} · Gebiet (von Hand)</label><input type="search" data-hq="${k}" placeholder="Gebiet suchen …"><select data-here="${k}"><option value="">– Gebiet wählen –</option>${encOpts(here)}</select>${here==null?`<span class="sub" style="color:var(--warn)">${b&&b.mons&&b.mons.length?'Gebiet wählen – dann siehst du sofort, ob du fangen darfst.':'Gebiet wird gerade nicht erkannt – bitte von Hand wählen.'}</span>`:''}</div></div>`}
+  return h}
+function encOpts(sel){const ids=(G.enc_locations&&G.enc_locations.length?G.enc_locations:locList().map(x=>x[0]));
+  const extra=locList().filter(([i])=>!ids.includes(i));
+  return ids.map(i=>`<option value="${i}"${i===sel?' selected':''}>${esc(G.locations[i])}</option>`).join('')+
+    `<optgroup label="Weitere Orte">${extra.map(([i,t])=>`<option value="${i}"${i===sel?' selected':''}>${esc(t)}</option>`).join('')}</optgroup>`}
+function renderAside(){
+  if(page!=='team'){$('aside').hidden=true;$('body').classList.add('noaside');return}
+  $('aside').hidden=false;$('body').classList.remove('noaside');
+  const ae=document.activeElement;if(ae&&$('aside').contains(ae)&&(ae.tagName==='SELECT'||ae.tagName==='INPUT'))return;
+  let h=SLOTS().map(liveCard).join('');
+  for(const k of SLOTS()){const p=S.players[k];if(!p)continue;const box=(p.box||[]);
+    const dead=pid=>{const x=areaOf(pid);return x&&(x.e.dead||x.a.status==='tot')};
+    h+=`<div class="card"><h2 class="sec" style="margin:0"><span>Box${S.solo?'':' · '+esc(p.name)}</span><span>${box.length}</span></h2>
+      ${box.length?`<div class="boxg">${box.slice(0,30).map(m=>`<span class="${dead(m.pid)?'d':''}" title="${esc((m.nick||spName(m.species))+' Lv. '+m.level)}">${img(m.species)}</span>`).join('')}</div>`:'<div class="sub" style="margin-top:8px">leer</div>'}</div>`}
+  $('aside').innerHTML=h}
+
+/* ---------- Gebiete ---------- */
+function locList(){const seen=new Set(),out=[];G.locations.forEach((n,i)=>{const t=(n||'').trim();if(!t||/[{}?]/.test(t)||/^[-－]+$/.test(t)||seen.has(t))return;seen.add(t);out.push([i,t])});return out}
+function locOpts(sel){return locList().map(([i,t])=>`<option value="${i}"${i===sel?' selected':''}>${esc(t)}</option>`).join('')}
+function cell(a,k){const e=a[k];if(!e)return `<span class="ph">offen</span>`;
+  const meta=[RES[e.result]||e.result,e.level?'Lv. '+e.level:'',e.shiny?'Shiny':'',e.gift?'Geschenk':'',e.dead?'tot'+(e.dead_cause?' ('+e.dead_cause+')':''):''].filter(Boolean).join(' · ');
+  return `<div class="ent${e.dead?' dead':''}">${img(e.species)}<div><div class="t">${esc(e.nick&&e.nick.toUpperCase()!==e.name.toUpperCase()?e.nick+' ('+e.name+')':e.name)}</div><div class="s">${esc(meta)}</div></div></div>`}
+function renderGebiete(){
+  const ks=SLOTS();const isOpen=a=>a.label>=0&&ks.some(k=>!a[k]);
+  const have=new Set(S.areas.map(a=>a.label));
+  const ph=(G.enc_locations||[]).filter(l=>!have.has(l)).map(l=>({label:l,name:G.locations[l],ph:true,status:'offen'}));
+  const c={};for(const a of S.areas){const k=a.status==='laufend'?'wartet':a.status;c[k]=(c[k]||0)+1}c.offen=S.areas.filter(isOpen).length+ph.length;
+  const F=S.solo?[['alle','Alle'],['offen','Offen'],['verbunden','Gefangen'],['verpasst','Verpasst'],['tot','Tot']]:[['alle','Alle'],['offen','Offen'],['verbunden','Verbunden'],['wartet','Wartet'],['verpasst','Verpasst'],['tot','Tot']];
+  const rows=filter==='offen'?S.areas.filter(isOpen).concat(ph):filter==='alle'?S.areas.concat(ph):S.areas.filter(a=>a.status===filter||(filter==='wartet'&&a.status==='laufend'));
+  const n=k=>esc(S.players[k]?.name||(k==='p1'?'Spieler 1':'Spieler 2'));
+  let t;
+  if(!rows.length)t=`<div class="empty">${S.areas.length?'Keine Gebiete in diesem Filter.':'Noch keine Begegnungen.'}</div>`;
+  else t=`<table><thead><tr><th>Gebiet</th>${ks.map(k=>`<th>${n(k)}</th>`).join('')}<th>Status</th><th></th></tr></thead><tbody>${rows.map(a=>{
+    if(a.ph)return `<tr class="phrow"><td><span class="sw"></span>${esc(a.name)}</td>${ks.map(()=>'<td><span class="ph">offen</span></td>').join('')}<td><span class="stt">offen</span></td><td><button class="btn" data-fill="${a.label}">Nachtragen</button></td></tr>`;
+    const key=String(a.label),open=openRow===key;
+    const menu=open?`<tr><td colspan="${ks.length+3}"><div class="menu">${ks.map(k=>{const e=a[k];if(!e)return `<div class="r"><b>${n(k)}:</b><span class="sub">kein Eintrag</span></div>`;
+      return `<div class="r"><b>${n(k)}:</b><select data-res="${esc(key)}|${k}">${Object.keys(RES).map(r=>`<option value="${r}"${r===e.result?' selected':''}>${RES[r]}</option>`).join('')}</select>
+        <button class="btn" data-dead="${esc(key)}|${k}|${e.dead?0:1}">${e.dead?'Wiederbeleben':'Als tot markieren'}</button>
+        <button class="btn" data-reroll="${esc(key)}|${k}">Reroll (zählt nicht)</button><button class="btn" data-move="${esc(key)}|${k}|">Verschieben ↓</button><button class="btn dng" data-clear="${esc(key)}|${k}">Löschen</button>
+        <select data-sp="${esc(key)}|${k}"><option value="">Pokémon ändern …</option>${G.species.map((s,i)=>i?`<option value="${i}">${esc(s)}</option>`:'').join('')}</select></div>`}).join('')}
+      ${(a.extra||[]).length?`<div class="r" style="display:grid;gap:6px"><b>Weitere Begegnungen (zählen nicht):</b>${a.extra.map((x,i)=>`<div class="r"><span>${esc(S.players[x.slot]?.name||x.slot)}: ${esc(x.nick||x.name)} Lv. ${esc(x.level)} <span class="sub">(${esc(x.note||'extra')}, ${esc(RES[x.result]||x.result)})</span></span><button class="btn" data-promote="${esc(key)}|${i}">Doch zählen</button><button class="btn" data-move="${esc(key)}||${i}">Verschieben ↓</button></div>`).join('')}</div>`:''}
+      <div class="r"><b>Verschieben nach:</b><select id="mv_kind_${esc(key)}" style="width:auto">${kindOpts((mvSel[key]||{}).kind)}</select><select id="mv_loc_${esc(key)}" style="width:auto;max-width:240px">${locOpts((mvSel[key]||{}).loc??(a.label>=0&&a.label<1000?a.label:null))}</select><span class="sub">dann beim Eintrag „Verschieben ↓“ klicken</span></div>
+      <div class="r"><b>Status:</b><select data-ovr="${esc(key)}"><option value="">automatisch</option>${Object.entries(STAT()).map(([s,l])=>`<option value="${s}"${a.override===s?' selected':''}>${l}</option>`).join('')}</select></div></div></td></tr>`:'';
+    return `<tr><td><span class="sw" style="--c:${a.status==='verbunden'?colOf(a):'transparent'}"></span>${esc(a.name)}</td>${ks.map(k=>`<td>${cell(a,k)}</td>`).join('')}
+      <td><span class="stt ${a.status}">${esc(STAT()[a.status]||a.status)}</span></td><td><button class="btn" data-open="${esc(key)}">${open?'Schließen':'Bearbeiten'}</button></td></tr>${menu}`}).join('')}</tbody></table>`;
+  const ae=document.activeElement;const keepForm=ae&&$('manualform')&&$('manualform').contains(ae);
+  const formHtml=keepForm?null:`<div class="card form" id="manualform"><h2 class="sec" style="margin:0"><span>Begegnung nachtragen</span></h2>
+    <span class="sub">Für Begegnungen, die der Tracker nicht gesehen hat. Eigene Pokémon stehen oben in der Liste – dann wird das echte übernommen.</span>
+    <label>Spieler<select id="m_slot">${ks.filter(k=>S.players[k]).map(k=>`<option value="${k}"${k===mSel.slot?' selected':''}>${n(k)}</option>`).join('')}</select></label>
+    <label>Pokémon<input type="search" data-q="m_sp" placeholder="Pokémon suchen …"><select id="m_sp">${monOpts(mSel.slot&&S.players[mSel.slot]?mSel.slot:ks.find(k=>S.players[k]))}</select></label>
+    <label>Art<select id="m_kind">${kindOpts()}</select></label>
+    <label>Gebiet<input type="search" data-q="m_loc" placeholder="Gebiet suchen …"><select id="m_loc">${locOpts(mSel.loc)}</select></label>
+    <label>Ergebnis<select id="m_res"><option value="geflohen">weggelaufen</option><option value="besiegt">besiegt</option><option value="gefangen">gefangen</option></select></label>
+    <button class="btn pri" data-act="manual"${ks.some(k=>S.players[k])?'':' disabled'}>Eintragen</button></div>`;
+  const head=alertsHtml()+`<h2 class="sec"><span>Gebiete <button class="btn" data-act="undo" title="Letzte Änderung per Hand zurücknehmen" style="margin-left:10px">↶ Rückgängig</button></span><span class="chips">${F.map(([k,l])=>`<button class="fchip${filter===k?' on':''}" data-f="${k}">${l}${k!=='alle'&&c[k]?' '+c[k]:''}</button>`).join('')}</span></h2>`;
+  if(keepForm){$('gtable').innerHTML=t;return}
+  $('main').innerHTML=head+`<div class="grid2"><div id="gtable">${t}</div><div>${formHtml}</div></div>`}
+let mSel={};
+const KIND_OFF={g:0,s:1000,c:200000};      // Gebiet / Static / Geschenk
+const mvSel={};
+function kindOpts(v){return [['g','Gebiet'],['s','Static'],['c','Geschenk']].map(([k,l])=>`<option value="${k}"${k===v?' selected':''}>${l}</option>`).join('')}
+function monOpts(k){const p=S.players[k];const fr=(p&&p.free)||[];
+  const own=fr.length?`<optgroup label="Aus Team/Box von ${esc(p.name)}">${fr.map(m=>`<option value="p:${m.pid}">${esc(m.nick||spName(m.species))} Lv. ${esc(m.level)}${m.where?' – '+esc(m.where):' – noch keinem Gebiet zugeordnet'}</option>`).join('')}</optgroup>`:'';
+  return own+`<optgroup label="Alle Pokémon (für Flucht/Besiegt)"><option value="0">– unbekannt –</option>${G.species.map((s,i)=>i?`<option value="${i}">${esc(s)}</option>`:'').join('')}</optgroup>`}
+
+
+/* ---------- Typentabelle ---------- */
+const TY_NAMES=['Normal','Kampf','Flug','Gift','Boden','Gestein','Käfer','Geist','Stahl','Feuer','Wasser','Pflanze','Elektro','Psycho','Eis','Drache','Unlicht','Fee'];
+const TY_COL=['#9a9a7a','#b8322a','#8f84d9','#9441a0','#d1b25e','#b09a3c','#9cad25','#6c5894','#a8a8c0','#e8762c','#5c86e8','#6cb84a','#e8c52c','#e85584','#8bcfcf','#6c3cf0','#6c5848','#e095b0'];
+// Angreifer -> {Verteidiger: Faktor}  (Gen. 6+; Gen. 4/5 siehe unten)
+const TY_EFF={0:{5:.5,7:0,8:.5},1:{0:2,2:.5,3:.5,5:2,6:.5,7:0,8:2,13:.5,14:2,16:2,17:.5},2:{1:2,5:.5,6:2,8:.5,11:2,12:.5},
+ 3:{3:.5,4:.5,5:.5,7:.5,8:0,11:2,17:2},4:{2:0,3:2,5:2,6:.5,8:2,9:2,11:.5,12:2},5:{1:.5,2:2,4:.5,6:2,8:.5,9:2,14:2},
+ 6:{1:.5,2:.5,3:.5,7:.5,8:.5,9:.5,11:2,13:2,16:2,17:.5},7:{0:0,7:2,13:2,16:.5},8:{5:2,8:.5,9:.5,10:.5,12:.5,14:2,17:2},
+ 9:{5:.5,6:2,8:2,9:.5,10:.5,11:2,14:2,15:.5},10:{4:2,5:2,9:2,10:.5,11:.5,15:.5},11:{2:.5,3:.5,4:2,5:2,6:.5,8:.5,9:.5,10:2,11:.5,15:.5},
+ 12:{2:2,4:0,10:2,11:.5,12:.5,15:.5},13:{1:2,3:2,8:.5,13:.5,16:0},14:{2:2,4:2,8:.5,9:.5,10:.5,11:2,14:.5,15:2},
+ 15:{8:.5,15:2,17:0},16:{1:.5,7:2,13:2,16:.5,17:.5},17:{1:2,3:.5,8:.5,9:.5,15:2,16:2}};
+let ttSel=null;
+function tyEff(a,d,gen6){if(!gen6&&(a===7||a===16)&&d===8)return .5;const e=TY_EFF[a];return e&&e[d]!==undefined?e[d]:1}
+function renderTypen(){const gen6=GEN6.includes(G.game);const T=gen6?[...Array(18).keys()]:[...Array(17).keys()];
+  const chip=i=>`<span class="chipT" style="background:${TY_COL[i]}">${TY_NAMES[i]}</span>`;
+  const cell=(a,d)=>{const f=tyEff(a,d,gen6);const c=f===2?'x2':f===.5?'x5':f===0?'x0':'';const t=f===2?'2':f===.5?'½':f===0?'0':'';
+    return `<td class="${c}${ttSel&&ttSel.d===d?' selc':''}" title="${TY_NAMES[a]} → ${TY_NAMES[d]}: ×${f===.5?'½':f}">${t}</td>`};
+  $('main').innerHTML=`<h2 class="sec"><span>Typentabelle</span><span class="sub">${gen6?'ab Generation 6 (mit Fee)':'Generation 4/5 (ohne Fee, Stahl widersteht Geist & Unlicht)'}</span></h2>
+    <div class="card" style="overflow:auto"><div class="ttleg"><span><b style="background:#1f5f3a"></b>sehr effektiv (×2)</span><span><b style="background:#5c2330"></b>nicht sehr effektiv (×½)</span><span><b style="background:#0b0d14;outline:1px solid #3a2030"></b>keine Wirkung (×0)</span><span>Zeile = Angriff, Spalte = verteidigendes Pokémon · Typ anklicken zum Markieren</span></div>
+    <table class="tt"><tr><th class="tl">Angriff ↓ / Verteidiger →</th>${T.map(d=>`<th class="ty" data-ttd="${d}">${chip(d)}</th>`).join('')}</tr>
+    ${T.map(a=>`<tr class="${ttSel&&ttSel.a===a?'sel':''}"><th class="tl" data-tta="${a}">${chip(a)}</th>${T.map(d=>cell(a,d)).join('')}</tr>`).join('')}</table></div>`}
+/* ---------- Box ---------- */
+function natInfo(n){if(n==null)return null;const up=1+((n/5)|0),dn=1+(n%5);return {name:(G.natures||[])[n]||('Wesen '+n),up:up===dn?null:up,dn:up===dn?null:dn}}
+const STN=['KP','Angriff','Verteidigung','Initiative','Sp.-Angriff','Sp.-Vert.'],SORD=[0,1,2,4,5,3];
+function evoCond(e){const [k,p]=e;const it=x=>(G.items||[])[x]||('Item '+x),mv=x=>(G.moves||[])[x]||('Attacke '+x),sp=x=>G.species[x]||('#'+x);const L=`Lv. ${p}`;
+  return ({1:'Freundschaft',2:'Freundschaft (tagsüber)',3:'Freundschaft (nachts)',4:L,5:'Tausch',6:`Tausch mit ${it(p)}`,100:`Tausch gegen ${sp(p)}`,7:it(p),8:`${L}, Angriff > Vert.`,9:`${L}, Angriff = Vert.`,10:`${L}, Angriff < Vert.`,
+    16:`${it(p)} (nur ♂)`,17:`${it(p)} (nur ♀)`,18:`Lv.-Up, trägt ${it(p)} (tagsüber)`,19:`Lv.-Up, trägt ${it(p)} (nachts)`,20:`Lv.-Up, kennt ${mv(p)}`,21:`Lv.-Up mit ${sp(p)} im Team`,24:'Lv.-Up mit freiem Platz im Team',25:'Lv.-Up beim Moosfelsen',26:'Lv.-Up beim Eisfelsen',22:`${L} (nur ♂)`,23:`${L} (nur ♀)`})[k]||('Methode '+k)}
+function evoHtml(m,cap){if(m.evo===undefined)return '';let h='';
+  h+=(m.evo||[]).length?m.evo.map(e=>{const lvl=[4,8,9,10,22,23].includes(e[0])?e[1]:null;
+    const fr=[1,2,3].includes(e[0])&&m.friendship!=null;
+    const soon=fr?(m.friendship>=220?' <span class="soon">bereit – beim nächsten Level-Up</span>':` <span class="soon" style="color:var(--mute)">ab 220 (noch ${220-m.friendship})</span>`)
+      :lvl&&m.level?(lvl<=m.level?' <span class="soon">jetzt möglich</span>':` <span class="soon">in ${lvl-m.level} Lv.</span>`):'';
+    return `<div>→ <b>${esc(spName(e[2]))}</b>: ${esc(evoCond(e))}${soon}${lvl&&cap&&lvl>cap?' <span class="capover">über Cap</span>':''}</div>`}).join(''):'<div class="kv">Entwickelt sich nicht weiter</div>';
+  const nm=m.next_moves||[];h+=nm.length?`<div class="kv">Neue Attacken: ${nm.map(x=>`<b>${esc((G.moves||[])[x[1]]||x[1])}</b> (Lv. ${x[0]})`).join(' · ')}</div>`:'';
+  return `<div class="evo">${h}</div>`}
+function monCard(m,cap){const x=areaOf(m.pid),c=x?colOf(x.a):'#3a4260',N=natInfo(m.nature);
+  if(m.is_egg)return `<div class="dmon"><div class="dhead"><span style="font-size:34px">🥚</span><div><div class="t">Ei</div><div class="s">noch nicht geschlüpft</div></div></div></div>`;
+  let h=`<div class="dmon${m.hp===0?' dead':''}" style="--c:${c}"><div class="dhead">${img(m.species)}<div><div class="t">${esc(m.nick||spName(m.species))}</div>
+    <div class="s">${esc(spName(m.species))} · Lv. ${esc(m.level)}${m.maxhp?` · KP ${m.hp==null?'?':esc(m.hp)}/${esc(m.maxhp)}`:''}${x?' · '+esc(x.a.name):''}</div></div></div>`;
+  if(DV.wesen&&N)h+=`<div class="kv">Wesen: <b>${esc(N.name)}</b>${N.up?'':' · neutral'}</div>`;
+  if(DV.freund&&m.friendship!=null&&!m.is_egg){const f=m.friendship,ok=f>=220;
+    h+=`<div class="kv frd">Freundschaft: <b${ok?' class="ok"':''}>${f}</b> / 255</div>`}
+  if(DV.extra)h+=`<div class="kv">Fähigkeit: <b>${esc((G.abilities||[])[m.ability]||'–')}</b> · Item: <b>${esc(m.item?(G.items||[])[m.item]||m.item:'–')}</b></div>`;
+  if((DV.iv||DV.ev||DV.wert)&&m.ivs){let t='<table class="stats"><thead><tr><th></th>'+(DV.iv?'<th>IS</th>':'')+(DV.ev?'<th>EV</th>':'')+(DV.wert?'<th>Wert</th>':'')+'</tr></thead><tbody>';
+    for(const i of SORD){const cls=N&&DV.wesen?(i===N.up?'up':i===N.dn?'dn':''):'';const iv=m.ivs[i];
+      t+=`<tr class="${cls}"><td>${STN[i]}${cls==='up'?' ▲':cls==='dn'?' ▼':''}</td>`+(DV.iv?`<td class="${iv===31?'iv31':iv===0?'iv0':''}">${iv}</td>`:'')+(DV.ev?`<td>${m.evs?m.evs[i]:'–'}</td>`:'')+(DV.wert?`<td>${m.stats?m.stats[i]:'–'}</td>`:'')+'</tr>'}
+    t+='</tbody></table>';h+=t}
+  if(DV.evo)h+=evoHtml(m,cap);
+  if(DV.att&&m.moves)h+='<div class="moves">'+m.moves.map((mv,j)=>mv?`<span>${esc((G.moves||[])[mv]||mv)}<em>${m.pp?m.pp[j]:''} AP</em></span>`:'').join('')+'</div>';
+  return h+'</div>'}
+function renderBox(){const ks=SLOTS().filter(k=>S.players[k]);let rows=[];
+  for(const a of S.areas){
+    if(S.solo){const e=a.p1;if(!e||e.result!=='gefangen'||e.dead)continue;const m=inBox('p1',e.pid);if(m)rows.push({a,ms:[m]});continue}
+    if(a.status!=='verbunden')continue;const m1=inBox('p1',a.p1?.pid),m2=inBox('p2',a.p2?.pid);if(m1&&m2)rows.push({a,ms:[m1,m2]})}
+  let h=alertsHtml()+`<h2 class="sec"><span>Box · lebende ${S.solo?'Pokémon':'Paare'}</span><span>${rows.length}</span></h2>`;
+  if(!rows.length)h+=`<div class="empty">Keine lebenden ${S.solo?'Pokémon':'Paare'} in der Box. Tote stehen im Friedhof.</div>`;
+  for(const r of rows){const open=bankOpen===r.a.label;
+    h+=`<div class="pair${S.solo?' solo':''}" style="--c:${colOf(r.a)};cursor:pointer" data-brow="${r.a.label}">${monSide(ks[0],r.ms[0],false)}<div class="link"><div class="ch">⛓</div>${esc(r.a.name)}</div>${S.solo?'':monSide(ks[1],r.ms[1],true)}</div>`;
+    if(open)h+=`<div class="dgrid${S.solo?' solo':''}" style="margin:-2px 0 12px">${r.ms.map((m,i)=>`<div>${monCard(m,S.players[ks[i]]?.cap?.cap)}</div>`).join('')}</div>`}
+  // alle übrigen Box-Pokémon (ohne lebendes Paar): Partner fehlt, gesperrt, ohne Gebiet …
+  const shown=new Set(rows.flatMap(r=>r.ms.map(m=>m.pid)));
+  for(const k of ks){const rest=(S.players[k].box||[]).filter(m=>!shown.has(m.pid)&&!m.is_egg);
+    const alive=rest.filter(m=>{const x=areaOf(m.pid);return !(x&&(x.e.dead||x.a.status==='tot'))});
+    if(!alive.length)continue;
+    h+=`<h2 class="sec"><span>Box${S.solo?'':' · '+esc(S.players[k].name)} · ohne lebendes Paar</span><span>${alive.length}</span></h2>`;
+    for(const m of alive){const x=areaOf(m.pid);
+      const why=!x?'keinem Gebiet zugeordnet':x.extra?'zählt nicht ('+x.note+')':S.solo?'':x.partner?(x.partner.dead?'Partner tot':x.partner.result!=='gefangen'?'Partner: '+(RES[x.partner.result]||x.partner.result):'Partner nicht in der Box'):'Partner fehlt noch';
+      h+=`<div class="pair solo" style="--c:${x&&!x.extra?colOf(x.a):'#3a4260'}">${monSide(k,m,false)}<div class="link"><div class="ch">⛓</div>${esc(x?x.a.name:'ohne Gebiet')}${why?`<br><span style="color:var(--warn)">${esc(why)}</span>`:''}</div></div>`}}
+  $('main').innerHTML=h}
+
+/* ---------- Friedhof ---------- */
+function renderFriedhof(){const rows=S.areas.filter(a=>a.status==='tot'||SLOTS().some(k=>a[k]&&a[k].dead));
+  let h=`<h2 class="sec"><span>Friedhof</span><span>${rows.length}</span></h2>`;
+  if(!rows.length)h+='<div class="empty">Noch niemand gestorben. So soll es bleiben.</div>';
+  for(const a of rows){const side=(k,r)=>{const e=a[k];if(!e)return `<div class="mon${r?' r':''}"><div class="info ghost">–</div></div>`;
+      return `<div class="mon${r?' r':''}"><div class="pic">${img(e.species)}</div><div class="info"><div class="n">${esc(e.nick||e.name)}</div><div class="l">Lv. ${esc(e.level)} · ${esc(e.dead?(e.dead_cause||'tot'):RES[e.result]||e.result)}</div></div></div>`};
+    h+=`<div class="pair dead${S.solo?' solo':''}" style="--c:#555">${side('p1')}<div class="link"><div class="ch">✝</div>${esc(a.name)}</div>${S.solo?'':side('p2',true)}</div>`}
+  $('main').innerHTML=h}
+
+/* ---------- Details ---------- */
+const DT=[['wesen','Wesen'],['freund','Freundschaft'],['iv','IS'],['ev','EVs'],['wert','Werte'],['att','Attacken'],['evo','Entwicklung'],['extra','Fähigkeit & Item']];
+function renderDetails(){const ks=SLOTS().filter(k=>S.players[k]);
+  let h=`<h2 class="sec"><span>Team-Details</span><span class="toggles">${DT.map(([k,l])=>`<label><input type="checkbox" data-dv="${k}"${DV[k]?' checked':''}>${l}</label>`).join('')}</span></h2>`;
+  if(!ks.length)h+='<div class="empty">Noch keine Spieler verbunden.</div>';
+  else h+=`<div class="dgrid${ks.length<2?' solo':''}">${ks.map(k=>{const p=S.players[k];
+    const mons=(p.team||[]).slice().sort((a,b)=>{const x=areaOf(a.pid),y=areaOf(b.pid);return (x?x.a.order:1e8)-(y?y.a.order:1e8)});
+    return `<div class="dcol"><h3>${esc(p.name)}</h3>${mons.map(m=>monCard(m,p.cap&&p.cap.cap)).join('')||'<div class="empty">Noch kein Team.</div>'}</div>`}).join('')}</div>`;
+  $('main').innerHTML=h}
+
+/* ---------- Run ---------- */
+function fmtT(t){if(!t)return'–';const d=new Date(t*1000);return d.toLocaleDateString('de-DE')+' '+d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}
+function runLine(r){return `${esc(r.solo?'Nuzlocke':'Soul Link')} · Pokémon ${esc(r.game)} · ${esc(r.players.join(' & ')||'noch kein Spieler')} · ${r.paare} ${r.solo?'gefangen':'Paare'} · ${r.tote} Tote${r.gameover?' · Game Over':''}`}
+function renderRun(){const R=RUNS;
+  let h=`<h2 class="sec"><span>Aktueller Run</span></h2><div class="card">${R.current?`<div style="font-size:16px;font-weight:700">Run ${R.current.nr||'?'}</div><div class="sub" style="margin-top:4px">${runLine(R.current)} · angelegt ${fmtT(R.current.created)}</div>`:'<span class="sub">Lädt …</span>'}
+    ${R.manage?'<div style="margin-top:12px"><button class="btn pri" data-dlg="newrun">Neuen Run starten</button></div>':'<div class="sub" style="margin-top:10px">Runs wechseln kann nur der Host.</div>'}</div>`;
+  if(R.manage){h+=`<h2 class="sec"><span>Alte Runs</span><span>${R.archived.length}</span></h2>`;
+    h+=R.archived.length?`<div class="card">${R.archived.map(r=>`<div class="runline"><span><b>Run ${r.nr||'?'}</b> <span class="sub">· ${runLine(r)} · ${fmtT(r.created)}</span></span><button class="btn" data-runfile="${esc(r.file)}">Wechseln</button></div>`).join('')}</div>`:'<div class="empty">Noch keine alten Runs.</div>'}
+  if(!S.solo)h+=`<h2 class="sec"><span>Raum-Code</span></h2><div class="card form"><span class="sub">Wird beim Start automatisch gesetzt. Nur ändern, wenn der Tracker „Falscher Raum-Code“ meldet.</span><input type="password" id="code" value="${esc(store.get('sl_code',''))}" autocomplete="off"></div>`;
+  {const nm=encodeURIComponent((S.players[SLOTS().find(k=>(S.players[k].name||'').toLowerCase()===ME)||'p1']||{}).name||'');
+   const OV=[['links','PKMN DATA – Seelenband-Paare (2 Spalten)','190 × 560'],['tode','Todeszähler (du)','130 × 70'],['tode&slot=partner&align=right','Todeszähler (Partner)','130 × 70'],['orden','Orden-Leiste (mit &mode=rest nur die fehlenden)','680 × 90'],['info','CAP / RUN / BEST','270 × 250'],['team','Team mit Seelenband-Partnern','980 × 170 (waagerecht) · mit &layout=vertical: 290 × 820'],['enc','Begegnung: darf ich fangen?','520 × 110'],['stats','Orden, Level-Cap, Links, Tode','560 × 90'],['grave','Friedhof','600 × 200'],['events','Einblendungen (Tod, Shiny, Fang, Orden)','560 × 320']];
+   h+=`<h2 class="sec"><span>Stream-Overlay (OBS)</span></h2><div class="card"><div class="sub" style="margin-bottom:10px">In OBS je Baustein eine <b>Browserquelle</b> anlegen, Adresse einfügen und die Größe eintragen. Der Hintergrund ist durchsichtig, alles aktualisiert sich live. Mit <code>&box=0</code> ohne dunklen Kasten.</div>
+   ${OV.map(([p,t,sz])=>{const url=`${location.origin}/overlay?part=${p}&me=${nm}`;return `<div class="runline"><span><b>${t}</b> <span class="sub">· ${sz}</span><br><code class="sub" style="user-select:all">${esc(url)}</code></span><button class="btn" data-copy="${esc(url)}">Kopieren</button></div>`}).join('')}</div>`}
+  if(R.manage){const partner=S.solo?null:SLOTS().filter(k=>k!=='p1').map(k=>(S.players[k]||{}).name).filter(Boolean)[0];
+   h+=`<h2 class="sec"><span>Speicherabzug für Fehlersuche</span></h2><div class="card form"><span class="sub">Hält fest, was gerade im Spiel-Speicher steht – damit lassen sich Erkennungsfehler finden. Die Zip landet bei dir in <code>daten\\diagnose\\abzuege</code>${partner?`, auch die von ${esc(partner)} (sein Tracker schickt sie dir)`:''}. Das Spiel hakt dabei kurz.</span>
+   <input type="text" id="dumpnote" placeholder="Was ist gerade los? z. B. draußen, Genesect fehlt im Team" value="${esc(DUMPNOTE)}" autocomplete="off">
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-dump="me">${partner?'Bei mir':'Abzug machen'}</button>${partner?`<button class="btn" data-dump="partner">Bei ${esc(partner)}</button><button class="btn" data-dump="both">Bei beiden</button>`:''}</div>
+   ${dumpMsg?`<span class="sub">${esc(dumpMsg)}</span>`:''}</div>`}
+  if(runMsg)h+=`<div class="al bad" style="margin-top:12px"><span>${esc(runMsg)}</span></div>`;
+  $('main').innerHTML=h}
+let runMsg='',DUMPNOTE='',dumpMsg='',UPD=null;
+// Update-Hinweis: fragt das eigene Startfenster (nur in der installierten App vorhanden)
+async function checkUpd(){try{const j=await (await fetch(BACK+'/api/update',{cache:'no-store'})).json();UPD=j.update?j:null}catch(e){UPD=null}showUpd()}
+function showUpd(){const b=$('updbtn');if(!b)return;b.hidden=!UPD;if(!UPD)return;
+  const fight=S&&Object.values(S.players||{}).some(p=>p&&p.battle);
+  b.textContent=fight?`⬆ Update ${UPD.latest} – nach dem Kampf`:`⬆ Update ${UPD.latest} – jetzt neu starten`;b.disabled=!!fight;
+  b.title=(UPD.notes||'').trim()||'Neue Version verfügbar'}
+document.addEventListener('click',async e=>{if(e.target.id!=='updbtn'||!UPD)return;
+  if(!confirm(`Auf ${UPD.latest} aktualisieren? SoulLink startet dafür kurz neu – euer Run bleibt erhalten.`))return;
+  e.target.textContent='Startet neu …';e.target.disabled=true;
+  try{await fetch(BACK+'/api/restart',{method:'POST',mode:'no-cors'})}catch(err){}
+  setTimeout(()=>{location.href=BACK+'/'},6000)});
+setTimeout(checkUpd,3000);setInterval(checkUpd,120000);
+document.addEventListener('input',e=>{if(e.target.id==='dumpnote')DUMPNOTE=e.target.value});
+async function dumpReq(who){dumpMsg='Wird angefordert …';render();
+  try{const j=await (await fetch('/api/dump',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:store.get('sl_code',''),who,note:DUMPNOTE})})).json();
+    dumpMsg=j.error?j.error:'Angefordert ('+j.msg+'). Wenn er fertig ist, steht es im Verlauf.'}catch(e){dumpMsg='Tracker nicht erreichbar.'}
+  DUMPNOTE='';render()}
+
+/* ---------- Regeln ---------- */
+const RULES_SL=['Nur die erste Begegnung pro Gebiet zählt.','Dupes-Klausel: Entwicklungslinien, die einer von euch schon gefangen hat oder denen ihr schon begegnet seid (auch besiegt, geflohen oder verpasst, und die Starter), zählen nicht – dann zählt die nächste Begegnung.','Shiny-Klausel: Shinys verbrauchen kein Gebiet und dürfen jedes Paar ersetzen, das es beim Fang gibt – der Partner behält sein Pokémon, das ersetzte zählt nicht mehr.','Seelenband: Die Pokémon eines Gebiets sind verbunden und immer gemeinsam im Team oder gemeinsam in der Box.','Stirbt eines, ist auch der Partner tot. Fehlt einem die Begegnung (Flucht, besiegt), ist das Paar gesperrt.','Statics, Legendäre, Umherstreifer und Eier zählen als eigenes Gebiet. Geschenke zählen als Seelenband-Paar.','Doppelkämpfe mit einem Begleiter (z. B. Silvana im Ewigwald) zählen nicht – erst die nächste Begegnung allein.','Level-Cap: Nur ein Pokémon im Team darf das Level des nächsten Arenaleiters haben, alle anderen müssen mindestens zwei Level darunter bleiben. Das gilt vor dem Kampf – Level-Ups während des Kampfs sind erlaubt.','Die Challenge beginnt nach dem ersten Rivalenkampf (spätestens mit der ersten wilden Begegnung). In X/Y zählen Begegnungen erst nach dem Fang-Tutorial.','Ein Pokémon mit 0 KP gilt als tot.','Verliert einer einen Kampf (alle besiegt), ist der Run vorbei.'];
+const RULES_HGSS=['HeartGold/SoulSilver ist noch im Test.','Die Challenge startet mit den ersten Pokébällen – vorher zählen weder Begegnungen noch Tode.','Level-Cap: nach 8 Johto-Orden gilt bis zum Sieg über Siegfried der Liga-Cap, danach die Kanto-Arenen (nach Anzahl der Orden), zum Schluss Rot.','Mogelbaum, rotes Garados, Relaxo, Lapras, Lektrobal im Rocket-Versteck, die Legendären und die umherstreifenden Pokémon zählen als Static.'];
+const RULES_FRLG=['Feuerrot/Blattgrün ist noch im Test: In mGBA muss das Skript soullink_mgba.lua geladen sein (Werkzeuge → Skripting → Datei → Skript laden).','Die Challenge startet nach dem ersten Rivalenkampf, Begegnungen zählen ab den ersten Pokébällen.','Die Fang-Vorführung des alten Mannes, die Pokémon-Fan-Kämpfe und der Geist im Pokémon-Turm zählen nicht.','Relaxo, Lektrobal im Kraftwerk und die Legendären zählen als Static.'];
+const RULES_E=['Smaragd ist noch im Test: In mGBA muss das Skript soullink_mgba.lua geladen sein (Werkzeuge → Skripting → Datei → Skript laden).','Heikos Fang-Vorführung zählt nicht.','Die Challenge startet mit den ersten Pokébällen – vorher zählen weder Begegnungen noch Tode.'];
+const RULES_ORAS=['Horden zählen nicht als Begegnung.','Omega Rubin / Alpha Saphir ist noch im Test: Das Gebiet erkennt der Tracker im wilden Kampf. Nur falls nicht, rechts von Hand wählen.'];
+const RULES_XY=['Horden zählen nicht als Begegnung.','Freundessafari: die erste Begegnung zählt.','Das Gebiet erkennt der Tracker bei X/Y automatisch. Nur falls nicht, rechts von Hand wählen.'];
+const RULES_SOLO=['Nur die erste Begegnung pro Gebiet zählt.','Dupes-Klausel: Entwicklungslinien, die du schon gefangen hast oder denen du schon begegnet bist, zählen nicht.','Shiny-Klausel: Shinys verbrauchen kein Gebiet und dürfen jedes bestehende Pokémon ersetzen.','Besiegte Pokémon sind tot.','Statics, Legendäre, Umherstreifer und Eier zählen als eigenes Gebiet.','Level-Cap: Nur ein Pokémon im Team darf das Level des nächsten Arenaleiters haben, alle anderen müssen mindestens zwei Level darunter bleiben. Das gilt vor dem Kampf – Level-Ups während des Kampfs sind erlaubt.','Die Challenge beginnt nach dem ersten Rivalenkampf (spätestens mit der ersten wilden Begegnung). In X/Y zählen Begegnungen erst nach dem Fang-Tutorial.','Verlierst du einen Kampf (alle besiegt), ist der Run vorbei.'];
+
+/* ---------- Gesamt ---------- */
+function render(){if(!S)return;buildColors();renderTop();showUpd();renderNav();
+  const ae=document.activeElement;const busySel=ae&&$('main').contains(ae)&&(ae.tagName==='SELECT'||ae.id==='dumpnote');
+  if(!busySel)({team:renderTeam,gebiete:renderGebiete,box:renderBox,friedhof:renderFriedhof,details:renderDetails,typen:renderTypen,run:renderRun}[page]||renderTeam)();
+  renderAside();
+  $('ruleslist').innerHTML=(S.solo?RULES_SOLO:RULES_SL).concat(['x','y'].includes(G.game)?RULES_XY:['or','as'].includes(G.game)?RULES_ORAS:G.game==='e'?RULES_E:['fr','lg'].includes(G.game)?RULES_FRLG:['hg','ss'].includes(G.game)?RULES_HGSS:[]).map(r=>`<li>${esc(r)}</li>`).join('');
+  $('newruntxt').textContent=RUNS.current?`Run ${RUNS.current.nr||''} wird archiviert und kann unter „Run“ jederzeit zurückgeholt werden. Der neue Run bekommt die nächste Nummer.`:''}
+let busy=false;
+async function load(){if(busy)return;busy=true;
+  try{S=await (await fetch('/api/state',{cache:'no-store'})).json();render()}catch(e){$('emuchip').innerHTML='<span class="dot bad"></span>Host nicht erreichbar'}
+  busy=false}
+async function loadRuns(){try{RUNS=await (await fetch('/api/runs',{cache:'no-store'})).json();if(S)render()}catch(e){}}
+async function loadG(){try{G=await (await fetch('/api/gamedata')).json()}catch(e){}}
+async function runPost(path,body){runMsg='';
+  try{const j=await (await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:store.get('sl_code',''),...body})})).json();if(j.error)runMsg=j.error}catch(e){runMsg='Host nicht erreichbar.'}
+  document.querySelectorAll('.modal').forEach(m=>m.hidden=true);openRow=null;await loadG();await load();await loadRuns()}
+
+document.addEventListener('click',ev=>{
+  const d=ev.target.closest('[data-dlg]');if(d){document.querySelectorAll('.modal').forEach(m=>m.hidden=true);if(d.dataset.dlg)$('dlg_'+d.dataset.dlg).hidden=false;return}
+  if(ev.target.classList.contains('modal')){ev.target.hidden=true;return}
+  const hv=ev.target.closest('[data-hgview]');if(hv){HGVIEW=hv.dataset.hgview==='auto'?null:+hv.dataset.hgview;render();return}
+  const pg=ev.target.closest('[data-page]');if(pg){page=pg.dataset.page;store.set('v2_page',page);openRow=null;render();$('main').scrollTop=0;return}
+  const tr=ev.target.closest('[data-trow]');if(tr){const k=+tr.dataset.trow;teamOpen=teamOpen===k?null:k;render();return}
+  const br=ev.target.closest('[data-brow]');if(br){const k=+br.dataset.brow;bankOpen=bankOpen===k?null:k;render();return}
+  const t=ev.target.closest('button');if(!t)return;const ds=t.dataset;
+  if(ds.run==='new')runPost('/api/run_new',{});
+  else if(ds.runfile)runPost('/api/run_restore',{file:ds.runfile});
+  else if(ds.badge){const [k,n]=ds.badge.split('|');post({type:'badges',slot:k,n:+n})}
+  else if(ds.vio){openVio=openVio===ds.vio?null:ds.vio;render()}
+  else if(ds.fill){page='gebiete';mSel.loc=+ds.fill;store.set('v2_page',page);render();const f=$('m_loc');if(f){f.value=ds.fill;document.querySelector('[data-q="m_sp"]').focus()}}
+  else if(ds.f){filter=ds.f;render()}
+  else if(ds.open){openRow=openRow===ds.open?null:ds.open;render()}
+  else if(ds.reroll){const [a,k]=ds.reroll.split('|');post({type:'reroll',area:a,slot:k})}
+  else if(ds.promote){const [a,i]=ds.promote.split('|');post({type:'promote',area:a,index:+i})}
+  else if(ds.dump)dumpReq(ds.dump);
+  else if(ds.copy){try{navigator.clipboard.writeText(ds.copy);t.textContent='Kopiert ✓'}catch(e){}}
+  else if(ds.startch)post({type:'start_challenge',slot:ds.startch});
+  else if(ds.tutdone)post({type:'tut_done',slot:ds.tutdone});
+  else if(ds.dead){const [a,k,v]=ds.dead.split('|');post({type:'set_dead',area:a,slot:k,dead:v==='1'})}
+  else if(ds.clear){const [a,k]=ds.clear.split('|');post({type:'clear_slot',area:a,slot:k})}
+  else if(ds.pr){const sel=document.querySelector(`[data-prsel="${ds.pr}"]`);post({type:'prompt',id:ds.pr,decision:ds.d,label:sel?+sel.value:null})}
+  else if(ds.act==='manual'){const v=$('m_sp').value,lab=+$('m_loc').value+KIND_OFF[$('m_kind').value];
+    post(v.startsWith('p:')?{type:'manual_enc',slot:$('m_slot').value,label:lab,pid:+v.slice(2)}:{type:'manual_enc',slot:$('m_slot').value,label:lab,species:+v,result:$('m_res').value});document.activeElement.blur()}
+  else if(ds.act==='undo'){post({type:'undo'})}
+  else if(ds.move){const [a,k,i]=ds.move.split('|');const lab=+$('mv_loc_'+a).value+KIND_OFF[$('mv_kind_'+a).value];
+    post(i!==undefined&&i!==''?{type:'move',area:a,index:+i,label:lab}:{type:'move',area:a,slot:k,label:lab})}
+  else if(ds.act==='gameover')post({type:'gameover_clear'});
+  else if(ds.act==='samesave')post({type:'same_save'});
+});
+document.addEventListener('click',ev=>{const t=ev.target.closest('[data-tta],[data-ttd]');if(!t)return;
+  const k=t.dataset.tta!==undefined?'a':'d',v=+(t.dataset.tta??t.dataset.ttd);ttSel=ttSel&&ttSel[k]===v?null:{[k]:v};renderTypen()});
+document.addEventListener('change',ev=>{const t=ev.target,ds=t.dataset;
+  if(ds.dv){DV[ds.dv]=t.checked;store.set('v2_detail',DV);render()}
+  else if(ds.here!==undefined){post({type:'here',slot:ds.here,label:t.value===''?null:+t.value});t.blur()}
+  else if(ds.res){const [a,k]=ds.res.split('|');post({type:'set_result',area:a,slot:k,result:t.value})}
+  else if(ds.sp){if(t.value){const [a,k]=ds.sp.split('|');post({type:'set_species',area:a,slot:k,species:+t.value})}}
+  else if(ds.ovr)post({type:'override',area:ds.ovr,status:t.value});
+  else if(t.id==='code')store.set('sl_code',t.value.trim());
+  else if(t.id==='m_loc')mSel.loc=+t.value;
+  else if(t.id==='m_slot'){mSel.slot=t.value;$('m_sp').innerHTML=monOpts(t.value)}
+  else if(t.id&&t.id.startsWith('mv_')){const [,f,...r]=t.id.split('_');const key=r.join('_');mvSel[key]=mvSel[key]||{};mvSel[key][f]=f==='loc'?+t.value:t.value}
+});
+document.addEventListener('input',ev=>{const t=ev.target;
+  const sel=t.dataset.q?$(t.dataset.q):t.dataset.hq?document.querySelector(`[data-here="${t.dataset.hq}"]`):null;if(!sel)return;
+  const q=t.value.trim().toLowerCase();let first=null;
+  for(const o of sel.querySelectorAll('option')){const hit=!q||o.text.toLowerCase().includes(q)||o.value==='';o.hidden=!hit;if(hit&&o.value!==''&&!first)first=o}
+  if(t.dataset.q&&first)sel.value=first.value});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.modal').forEach(m=>m.hidden=true);
+  if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.hq){const sel=document.querySelector(`[data-here="${e.target.dataset.hq}"]`);const o=[...sel.options].find(o=>!o.hidden&&o.value!=='');if(o){post({type:'here',slot:e.target.dataset.hq,label:+o.value});e.target.value='';e.target.blur()}}});
+(async()=>{await loadG();await load();loadRuns();setInterval(loadRuns,15000);setInterval(()=>{if(S&&S.game&&S.game!==G.game)loadG();load()},700)})();
+}
+</script>
+</body>
+</html>
