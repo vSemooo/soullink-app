@@ -3,6 +3,7 @@ import json
 import os
 import socket
 import sys
+import subprocess
 import threading
 import time
 import webbrowser
@@ -381,6 +382,20 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(min(n, 100000)) or b"{}")
         except Exception:
             return self._json({"error": "ungültige Anfrage"}, 400)
+        if self.path == "/api/open_folder":
+            d = {"abzuege": os.path.join(sl.DATA_DIR, "diagnose", "abzuege"),
+                 "daten": sl.DATA_DIR}.get(body.get("which"))
+            if not d:
+                return self._json({"error": "Unbekannter Ordner."})
+            os.makedirs(d, exist_ok=True)
+            try:
+                if os.name == "nt":
+                    os.startfile(d)
+                else:
+                    subprocess.Popen(["xdg-open", d])
+            except OSError as e:
+                return self._json({"error": f"Ordner ließ sich nicht öffnen: {e}"})
+            return self._json({"ok": True, "path": d})
         if self.path == "/api/bonbons":
             s = STATE["session"]
             w = s and s.watcher

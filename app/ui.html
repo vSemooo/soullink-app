@@ -579,7 +579,7 @@ function renderRun(){const R=RUNS;
   if(R.manage){const partner=S.solo?null:SLOTS().filter(k=>k!=='p1').map(k=>(S.players[k]||{}).name).filter(Boolean)[0];
    h+=`<h2 class="sec"><span>Speicherabzug für Fehlersuche</span></h2><div class="card form"><span class="sub">Hält fest, was gerade im Spiel-Speicher steht – damit lassen sich Erkennungsfehler finden. Die Zip landet bei dir in <code>daten\\diagnose\\abzuege</code>${partner?`, auch die von ${esc(partner)} (sein Tracker schickt sie dir)`:''}. Das Spiel hakt dabei kurz.</span>
    <input type="text" id="dumpnote" placeholder="Was ist gerade los? z. B. draußen, Genesect fehlt im Team" value="${esc(DUMPNOTE)}" autocomplete="off">
-   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-dump="me">${partner?'Bei mir':'Abzug machen'}</button>${partner?`<button class="btn" data-dump="partner">Bei ${esc(partner)}</button><button class="btn" data-dump="both">Bei beiden</button>`:''}</div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-dump="me">${partner?'Bei mir':'Abzug machen'}</button>${partner?`<button class="btn" data-dump="partner">Bei ${esc(partner)}</button><button class="btn" data-dump="both">Bei beiden</button>`:''}<button class="btn" id="dumpdir" style="margin-left:auto">📂 Ordner öffnen</button></div>
    ${dumpMsg?`<span class="sub">${esc(dumpMsg)}</span>`:''}</div>`}
   if(runMsg)h+=`<div class="al bad" style="margin-top:12px"><span>${esc(runMsg)}</span></div>`;
   $('main').innerHTML=h}
@@ -601,6 +601,8 @@ async function checkBon(){try{const j=await (await fetch(BACK+'/api/bonbons',{ca
   b.hidden=!j.supported;b.disabled=!!j.given||!j.connected;b.textContent=j.given?'🍬 Sonderbonbons erhalten ✓':'🍬 999 Sonderbonbons';
   b.title=j.given?'Für diesen Spielstand schon vergeben':!j.connected?'Spiel ist gerade nicht verbunden':'Einmal pro Spielstand: 999 Sonderbonbons in die Medizin-Tasche'}catch(e){}}
 setTimeout(checkBon,2000);setInterval(checkBon,10000);
+document.addEventListener('click',async e=>{if(e.target.id!=='dumpdir')return;
+  try{const j=await (await fetch(BACK+'/api/open_folder',{method:'POST',body:JSON.stringify({which:'abzuege'})})).json();if(j.error)alert(j.error)}catch(err){alert('Ging nicht.')}});
 document.addEventListener('click',async e=>{if(e.target.id!=='bonbtn')return;const b=e.target;
   if(!confirm('999 Sonderbonbons in die Medizin-Tasche legen?\n\nGeht nur einmal pro Spielstand. Danach im Spiel speichern, damit sie bleiben.'))return;
   b.disabled=true;b.textContent='🍬 …';
