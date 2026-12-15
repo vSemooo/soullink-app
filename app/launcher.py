@@ -133,6 +133,10 @@ def detect_emus():
     return out
 
 
+def rombib_same(a, b):
+    return bool(a and b) and os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
 def _numbers():
     """Run-Nummern vergeben (wie /api/state), damit der ROM-Schlüssel stimmt."""
     s = STATE["session"]
@@ -562,9 +566,19 @@ class Handler(BaseHTTPRequestHandler):
                                        runs.summary(s.store.run.s) if s and s.store else None)
                     except Exception:
                         key = body.get("rom_key")
+                    fresh_rom = bool(rom and key and not rombib_same(emulatoren.get_rom(key), rom))
                     if rom and key:
                         emulatoren.set_rom(key, rom)
-                    ok, info = emulatoren.launch(cfg["game"], rom)
+                    if fresh_rom and emulatoren.CON_OF.get(cfg["game"]) == "3ds":
+                        # neue ROM für diesen Run: alten Azahar-Spielstand beiseitelegen (hängt an der Spiel-ID)
+                        if emulatoren._emu_pids("3ds"):
+                            for pid in emulatoren._emu_pids("3ds"):
+                                emulatoren._kill(pid)
+                            time.sleep(1.5)
+                        ok_a, where = emulatoren.archive_3ds_save(cfg["game"])
+                        if not ok_a:
+                            log(f"Alter 3DS-Spielstand ließ sich nicht verschieben: {where}")
+                    ok, info = emulatoren.launch(cfg["game"], rom, force=fresh_rom)
                     if not ok:
                         log(f"Emulator: {info}")
                 except Exception as e:
