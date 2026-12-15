@@ -84,10 +84,22 @@ class EmeraldReader:
         return mons or None
 
     def party(self):
+        # Die feste Adresse der deutschen/US-Version hat immer Vorrang – sonst könnte ein früher gefundener
+        # Treffer (z. B. das Gegner-Team) hängen bleiben
+        if self._party_addr != self.PARTY_ADDR:
+            mons = self._read_party_at(self.PARTY_ADDR)
+            if mons:
+                self._party_addr = self.PARTY_ADDR
+                self._otid = mons[0]["otid"]
+                return mons
         mons = self._read_party_at(self._party_addr)
         if mons:
             self._otid = mons[0]["otid"]
             return mons
+        if self._read_party_at(self.PARTY_ADDR) is None and self._otid is not None:
+            return None                     # Team war schon mal an der festen Adresse da: nicht woanders suchen
+        if getattr(self, "region", "") in ("D", "E"):
+            return None                     # deutsche/US-Version: feste Adresse stimmt, nicht im Speicher raten
         now = time.time()
         if now - self._party_scan < 10.0:
             return None
@@ -118,7 +130,15 @@ class EmeraldReader:
                     ok = False
                     break
             if ok:
-                return lo + k
+                addr = lo + k
+                # Das Gegner-Team hat denselben Aufbau. Liegt im passenden Abstand dahinter/davor ein Team,
+                # ist das hier das Gegner-Team -> das andere nehmen; die feste Gegner-Adresse nie nehmen.
+                other = addr - (self.ENEMY_ADDR - self.PARTY_ADDR)
+                if addr == self.ENEMY_ADDR:
+                    continue
+                if EWRAM[0] <= other < EWRAM[1] and self._read_party_at(other):
+                    return other
+                return addr
         return None
 
     def boxes(self):
