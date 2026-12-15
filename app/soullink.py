@@ -643,6 +643,34 @@ class RunStore:
             return v
 
 
+_STARTER_LOGGED = set()
+LOG_FN = print                                   # Startfenster setzt hier sein Protokoll ein
+
+
+def starters_for(game):
+    """USUM: welche Pokémon hinter Bauz/Flamiau/Robball stecken (aus der geöffneten ROM)."""
+    try:
+        import emulatoren
+        import starter3ds
+    except ImportError:
+        return {}
+    rom = emulatoren.LAST_ROM.get(game)
+    if game not in starter3ds.GIFT_PATH or not rom:
+        return {}
+    try:
+        st = starter3ds.read_starters(rom, game)
+    except Exception as ex:
+        if (rom, "err") not in _STARTER_LOGGED:
+            _STARTER_LOGGED.add((rom, "err"))
+            LOG_FN(f"Starter aus der ROM nicht lesbar ({os.path.basename(rom)}): {ex}")
+        return {}
+    if rom not in _STARTER_LOGGED:
+        _STARTER_LOGGED.add(rom)
+        LOG_FN(f"Starter in {os.path.basename(rom)}: " + ", ".join(f"#{sp} Lv. {lv}" for sp, _f, lv in st))
+    return {"starters": [{"orig": o, "species": sp, "form": f, "level": lv}
+                         for o, (sp, f, lv) in zip(starter3ds.ORIG, st)]}
+
+
 def make_handler(store, code, run_ctx=None):
     ui = open(os.path.join(HERE, "ui.html"), "rb").read()
 
@@ -663,6 +691,9 @@ def make_handler(store, code, run_ctx=None):
             return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 
         def do_GET(self):
+            if self.path.startswith("/api/starters"):
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                return self._json(starters_for((q.get("game") or [""])[0]))
             if self.path.startswith("/api/launcher"):
                 return self._json({"url": globals().get("LAUNCHER_URL") if self._local() else None})
             if self.path.split("?")[0] in ("/", "/index.html"):

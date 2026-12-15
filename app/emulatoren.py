@@ -357,6 +357,9 @@ def _running(con):
         return False
 
 
+LAST_ROM = {}                                   # zuletzt geöffnete ROM je Spiel (für die Starter-Anzeige)
+
+
 def launch(game, rom="", force=False):
     """Emulator für das Spiel öffnen. Gibt (ok, Meldung) zurück."""
     con = CON_OF.get(game)
@@ -368,6 +371,8 @@ def launch(game, rom="", force=False):
         return False, f"{e['name']} ist nicht eingerichtet – unter „Emulatoren“ Pfad wählen oder herunterladen."
     if rom and not os.path.isfile(rom):
         return False, f"ROM nicht gefunden: {rom}"
+    if rom:
+        LAST_ROM[game] = rom
     if not force and _running(con):
         return True, f"{e['name']} läuft schon – wird nicht nochmal geöffnet."
     args = [exe]
@@ -626,6 +631,7 @@ def swap_rom(game, rom, new_run=False):
         return False, "Unbekanntes Spiel."
     if not rom or not os.path.isfile(rom):
         return False, f"ROM nicht gefunden: {rom}"
+    LAST_ROM[game] = rom
     pids = _emu_pids(con)
     name = EMUS[con]["name"]
     if new_run and con == "3ds":

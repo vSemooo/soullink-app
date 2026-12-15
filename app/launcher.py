@@ -37,6 +37,7 @@ def start_session(cfg):
     if STATE["session"]:
         return "Tracker läuft bereits."
     try:
+        sl.LOG_FN = log
         sess = sl.Session(cfg, log=log)
         sess.on_new_run = _joiner_new_run
         STATE["session"] = sess.start()
