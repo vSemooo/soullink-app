@@ -685,7 +685,10 @@ def make_handler(store, code, run_ctx=None):
             if code and body.get("code") != code:
                 return self._json({"error": "Falscher Raum-Code"}, 403)
             if self.path == "/api/event":
-                self._json(store.event(str(body.get("name", "?"))[:24], body.get("event") or {}))
+                res = store.event(str(body.get("name", "?"))[:24], body.get("event") or {})
+                if isinstance(res, dict):
+                    res = dict(res, run_created=store.run.s.get("created"), run_nr=store.run.s.get("nr"))
+                self._json(res)
             elif self.path == "/api/action":
                 self._json(store.action(body.get("action") or {}, me=str(body.get("me") or "")[:24]))
             elif self.path == "/api/dump":
@@ -802,6 +805,8 @@ class Session:
                                 self.link, self.link_ok = f"Mit Host {host} verbunden", True
                                 if isinstance(resp, dict) and resp.get("dump"):
                                     self.partner_dump(resp["dump"], host, code, name)
+                                if isinstance(resp, dict):
+                                    self._host_run_seen(resp)     # neuer Run beim Host? -> sofort neue ROM laden
                                 hg = resp.get("game") if isinstance(resp, dict) else None
                                 if hg in GAMEDATAS and hg != self.cfg.get("game"):
                                     self.follow_game(hg)
@@ -833,15 +838,7 @@ class Session:
                         resp = json.loads(urllib.request.urlopen(req, timeout=5).read())
                         if isinstance(resp, dict) and not resp.get("error"):
                             randomizer.import_from_host(resp)
-                            rc = resp.get("run_created")
-                            self.host_run_nr = resp.get("run_nr")
-                            if rc and getattr(self, "_host_run", None) and rc != self._host_run:
-                                self.log("Der Host hat einen neuen Run gestartet.")
-                                cb = getattr(self, "on_new_run", None)
-                                if cb:
-                                    threading.Thread(target=cb, args=(self.cfg.get("game"),), daemon=True).start()
-                            if rc:
-                                self._host_run = rc
+                            self._host_run_seen(resp)
                     except Exception:
                         pass
                     self.stop_ev.wait(10)
@@ -857,6 +854,22 @@ class Session:
                                        only_game=c.get("game"))
             self.watcher.start()
         return self
+
+    _RUN_LOCK = threading.Lock()
+
+    def _host_run_seen(self, resp):
+        rc = resp.get("run_created")
+        if resp.get("run_nr"):
+            self.host_run_nr = resp.get("run_nr")
+        if not rc:
+            return
+        with Session._RUN_LOCK:
+            old, self._host_run = getattr(self, "_host_run", None), rc
+        if old and rc != old:
+            self.log("Der Host hat einen neuen Run gestartet.")
+            cb = getattr(self, "on_new_run", None)
+            if cb:
+                threading.Thread(target=cb, args=(self.cfg.get("game"),), daemon=True).start()
 
     def _dump(self, note, done):
         """Abzug im Spiel-Thread anstoßen; done(ergebnis, fehler) wird dort aufgerufen."""

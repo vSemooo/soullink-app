@@ -209,7 +209,7 @@ def switch_rom(rom="", auto_randomize=False):
 
 def _joiner_new_run(game):
     """Mitspieler: der Host hat einen neuen Run gestartet -> eigene neue ROM laden (ohne Vorrat: eine erzeugen)."""
-    time.sleep(2)
+    time.sleep(0.5)
     res = switch_rom(auto_randomize=True)
     if res.get("error"):
         log(f"Neue ROM für den neuen Run: {res['error']}")
