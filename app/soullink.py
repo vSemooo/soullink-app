@@ -321,6 +321,7 @@ class GameWatcher(threading.Thread):
             return None
         cls = ORASReader if game in ("or", "as") else USUMReader if game in ("us", "um") else XYReader
         reader = cls(rpc.read, game, GAMEDATAS.get(game, GAMEDATA_Y).get("map_label"))
+        reader.write = rpc.write                  # für die Sonderbonbons
         try:
             if not reader.party():
                 self.status = "Azahar verbunden – noch kein Pokémon im Team (Spielstand laden / Starter holen)"

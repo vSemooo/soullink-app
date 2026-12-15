@@ -110,6 +110,31 @@ class AzaharRPC:
             n -= k
         return bytes(out)
 
+    # ---------- Schreiben (nur auf Knopfdruck, z. B. Sonderbonbons) ----------
+    def write(self, addr, data):
+        data = bytes(data)
+        step = min(self.chunk, 32)
+        for o in range(0, len(data), step):
+            part = data[o:o + step]
+            payload = struct.pack("<II", addr + o, len(part)) + part
+            for n in range(4):
+                rid = random.getrandbits(32)
+                try:
+                    with self.lock:
+                        self.s.sendto(struct.pack("<IIII", self.ver, rid, 2, len(payload)) + payload, self.addr)
+                        for _ in range(8):
+                            resp = self.s.recv(65536)
+                            if len(resp) >= 16 and struct.unpack_from("<I", resp, 4)[0] == rid:
+                                break
+                        else:
+                            raise RPCError("keine passende Antwort")
+                    break
+                except socket.timeout:
+                    if n == 3:
+                        raise RPCError("Azahar antwortet nicht aufs Schreiben")
+        if self.read(addr, len(data)) != data:
+            raise RPCError("Schreiben in Azahar hat nicht geklappt")
+
     def still_same(self):
         """Läuft noch dasselbe Spiel? (Bei Spielwechsel neu verbinden.)"""
         if self.ver < 2:

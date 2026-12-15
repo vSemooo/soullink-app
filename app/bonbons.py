@@ -37,10 +37,11 @@ def _pocket(reader, game):
     return None
 
 
-SUPPORTED = ("platin", "hg", "ss", "b2", "e", "fr", "lg")
+SUPPORTED = ("platin", "hg", "ss", "b2", "e", "fr", "lg", "x", "y", "or", "as")
 GBA = ("e", "fr", "lg")
 B2_ITEMS, B2_ITEMS_N = 0x18400, 310      # Schwarz 2: Item-Tasche (hier liegen in Gen 5 auch die Bälle)
 B2_MEDICINE, B2_MEDICINE_N = 0x18BD8, 48
+G6_MEDICINE = {"x": (0x968, 48), "y": (0x968, 48), "or": (0x970, 51), "as": (0x970, 51)}   # ab Beutel-Anfang
 GBA_CANDY = 68               # Gen 3: Sonderbonbon (Item-Tasche, Mengen mit Schlüssel verschlüsselt, max. 99)
 GBA_MAX = 99
 GENERAL_PT = 0xD5D8          # Platin: Beginn des allgemeinen Blocks relativ zu save_base (Team-Struktur bei +0x98)
@@ -102,11 +103,40 @@ def _give_gba(reader, game, tid, again):
                   f"{GBA_MAX} Sonderbonbons liegen in der Item-Tasche (mehr als 99 geht in Gen 3 nicht).")
 
 
+def _give_3ds(reader, game, tid, again):
+    if not getattr(reader, "BAG_ITEMS", None):
+        return False, "Für dieses Spiel ist die Lage des Beutels noch nicht bekannt."
+    off, n = G6_MEDICINE[game]
+    addr = reader.BAG_ITEMS + off
+    raw = reader.read(addr, n * 4)
+    items = [struct.unpack_from("<HH", raw, i * 4) for i in range(n)]
+    if not all(it < 800 and (it == 0 or 1 <= q <= 999) for it, q in items):
+        return False, "Die Medizin-Tasche sieht unerwartet aus – lieber nichts geändert."
+    iraw = reader.read(reader.BAG_ITEMS, 310 * 4)           # Gegenprobe: Item-Tasche
+    its = [struct.unpack_from("<HH", iraw, i * 4) for i in range(310)]
+    if not all(it < 800 and (it == 0 or 1 <= q <= 999) for it, q in its):
+        return False, "Spielstand-Position unsicher – lieber nichts geändert."
+    slot = next((i for i, (it, _) in enumerate(items) if it == RARE_CANDY), None)
+    if slot is None:
+        slot = next((i for i, (it, _) in enumerate(items) if it == 0), None)
+    if slot is None:
+        return False, "Die Medizin-Tasche ist voll."
+    data = struct.pack("<HH", RARE_CANDY, AMOUNT)
+    try:
+        reader.write(addr + slot * 4, data)
+    except OSError as ex:
+        return False, str(ex)
+    was = given(game, tid)
+    _mark(f"{game}:{tid:08X}{KEY_VER}")
+    return True, (f"Wieder auf {AMOUNT} Sonderbonbons aufgefüllt." if was else
+                  f"{AMOUNT} Sonderbonbons liegen in der Medizin-Tasche.")
+
+
 def give(reader, game, tid, again=False):
     """Im Spiel-Thread aufrufen. Gibt (ok, Meldung) zurück. again=True: auch wenn es schon welche gab
     (nach Rückfrage im Tracker) – füllt wieder auf 999 auf."""
     if game not in SUPPORTED or not hasattr(reader, "write"):
-        return False, "Geht bisher nur in Platin, HeartGold, SoulSilver, Schwarz 2, Smaragd, Feuerrot und Blattgrün."
+        return False, "Geht in diesem Spiel noch nicht (Ultra Sonne/Ultra Mond folgen)."
     if not tid:
         return False, "Noch kein Spielstand im Spiel."
     if given(game, tid) and not again:
@@ -117,6 +147,8 @@ def give(reader, game, tid, again=False):
         return False, "Erst wenn du ein Pokémon im Team hast."
     if game in GBA:
         return _give_gba(reader, game, tid, again)
+    if game in G6_MEDICINE:
+        return _give_3ds(reader, game, tid, again)
     addr = _pocket(reader, game)
     if not addr:
         return False, "Spielstand nicht gefunden."
