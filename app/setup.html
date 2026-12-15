@@ -241,7 +241,7 @@ function renderLaunch(){const card=$('launchcard');if(!card)return;
   $('launchinfo').innerHTML=!Object.keys(ES).length?'Suche Emulatoren …':e.ok?(e.warn?`<span style="color:var(--warn)">Ältere mGBA-Version: Skript muss von Hand geladen werden.</span> <a href="#" data-openemu="1" style="color:var(--ink)">Neue Version laden</a>`:esc(e.path))
     :`<span style="color:var(--warn)">${n} nicht eingerichtet.</span> <a href="#" data-openemu="1" style="color:var(--ink)">Emulatoren einrichten</a>`;
   $('romsel').hidden=!$('launch').checked;loadChoices();
-  $('romhint').textContent=''}
+  if(!$('launch').checked)$('romhint').textContent=''}
 let RC=null,rcFor='',rcSel='',rcOther='';
 let rcT=0;
 function checkForm(){if(!con){showErr('Bitte die Konsole wählen.');return false}if(!game){showErr('Bitte das Spiel wählen.');return false}
@@ -311,8 +311,8 @@ function renderChoices(){if(!RC||RC.error)return;
   const html=opts.map(([k,t,p])=>`<label class="rc"><input type="radio" name="rc" value="${k}" ${rcSel===k?'checked':''}> ${esc(t)}<span class="n" title="${esc(p)}">${esc(base(p))}</span></label>`).join('');
   if($('romchoices').dataset.h!==html){$('romchoices').innerHTML=html;$('romchoices').dataset.h=html}
   const w=[];if(!RC.current&&!RC.has_folders)w.push('Tipp: Unter „📁 ROMs“ deine ROM-Ordner eintragen – dann schlägt die App die ROM selbst vor.');
-  else if(!RC.current&&RC.n_free<=2&&RC.has_folders)w.push(RC.n_free?`Nur noch ${RC.n_free} freie ROM${RC.n_free>1?'s':''} im Vorrat.`:'Keine freie randomisierte ROM im Vorrat.');
-  $('romhint').textContent=w.join(' ')}
+
+  const t=w.join(' ');if($('romhint').textContent!==t)$('romhint').textContent=t}
 function chosenRom(){if(!RC)return '';return {cur:RC.current,free:RC.next_free,orig:RC.original,other:rcOther,none:''}[rcSel]||''}
 document.addEventListener('change',async e=>{if(e.target.name!=='rc')return;rcSel=e.target.value;
   if(rcSel==='other'&&!rcOther){const r=await (await fetch('/api/emu_rom_pick',{method:'POST',body:JSON.stringify({game,key:''})})).json();rcOther=r.path||'';if(!rcOther)rcSel=''}
