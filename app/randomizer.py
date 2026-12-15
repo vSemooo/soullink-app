@@ -231,12 +231,29 @@ def _next_names(game, ext, n, prefix=None):
     return out
 
 
+def _find_output(out, t0):
+    """Hat ZX die Datei unter anderem Namen/mit anderer Endung abgelegt? (z. B. .cxi statt .3ds)"""
+    stem = os.path.splitext(out)[0]
+    cands = [p for p in glob.glob(glob.escape(stem) + "*") if os.path.getmtime(p) >= t0 - 2]
+    files = [p for p in cands if os.path.isfile(p) and p.lower().endswith((".cxi", ".3ds", ".cci", ".nds", ".gba"))]
+    if files:
+        return max(files, key=os.path.getmtime)
+    dirs = [p for p in cands if os.path.isdir(p)]
+    if dirs:
+        raise RuntimeError("ZX hat einen LayeredFS-Ordner statt einer ROM erzeugt. Bitte im ZX-Fenster als "
+                           "Ausgabe „CXI“ einstellen, die .rnqs neu speichern und hier laden.")
+    return None
+
+
 def _work(game, n, prefix=None):
     st = GEN[game]
     try:
         s = status(game)
         java, jar, src = s["java"], s["jar"], s["original"]
-        targets = _next_names(game, os.path.splitext(src)[1].lower(), n, prefix)
+        ext = os.path.splitext(src)[1].lower()
+        if ext in (".3ds", ".cci", ".cxi"):
+            ext = ".cxi"                          # 3DS: ZX schreibt eine .cxi (die Azahar direkt starten kann)
+        targets = _next_names(game, ext, n, prefix)
         os.makedirs(os.path.dirname(targets[0]), exist_ok=True)
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         for i, out in enumerate(targets):
@@ -248,6 +265,9 @@ def _work(game, n, prefix=None):
             r = subprocess.run([java, "-Xmx4096M", "-jar", jar, "cli", "-i", src, "-o", out, "-s",
                                 rnqs_path(game)], cwd=os.path.dirname(jar), capture_output=True,
                                timeout=1800, creationflags=flags)
+            if not os.path.isfile(out):
+                out = _find_output(out, t0) or out
+                targets[i] = out
             if not os.path.isfile(out):
                 msg = (r.stderr or r.stdout or b"").decode("utf-8", "replace").strip().splitlines()
                 raise RuntimeError("Randomizer meldet: " + (" ".join(msg[-3:])[:400] or f"Rückgabewert {r.returncode}"))
