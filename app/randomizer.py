@@ -102,6 +102,22 @@ def find_jar():
     return hit
 
 
+def set_choice(path):
+    """Gewählt wurde die launcher-.bat oder die .jar – beides liegt im ZX-Ordner."""
+    if path.lower().endswith(".bat"):
+        d = os.path.dirname(path)
+        jars = [f for f in os.listdir(d) if f.lower().endswith(".jar")]
+        jars.sort(key=lambda f: (0 if "pokerandozx" in f.lower() else 1, f))
+        if not jars:
+            return "Neben der .bat liegt keine PokeRandoZX.jar."
+        set_jar(os.path.join(d, jars[0]))
+        _set(bat=path)
+    else:
+        set_jar(path)
+        _set(bat=None)
+    return ""
+
+
 def set_jar(path):
     _set(jar=path or None)
     _JAR["t"] = 0
@@ -177,7 +193,7 @@ def status(game):
     orig = (em.load().get("original") or {}).get(game, "")
     return {"java": find_java(), "jar": find_jar(), "rnqs": rnqs_info(game),
             "original": orig if orig and os.path.isfile(orig) else "", "out": out_dir(game),
-            "gen": GEN.get(game) or {}, "folders": bool(rombib.folders()), "prefix": prefix_for(game),
+            "bat": launcher_bat(s_jar) if (s_jar := find_jar()) else "", "gen": GEN.get(game) or {}, "folders": bool(rombib.folders()), "prefix": prefix_for(game),
             "next_index": int((_cfg().get("index") or {}).get(prefix_for(game).lower(), 0)) + 1,
             "index": {k: v for k, v in (_cfg().get("index") or {}).items()}}
 
@@ -291,6 +307,9 @@ def stop(game):
 
 def launcher_bat(jar):
     """Die ZX-Startdatei neben der .jar (launcher_WINDOWS.bat o. ä.)."""
+    own = _cfg().get("bat")
+    if own and os.path.isfile(own) and os.path.dirname(own) == os.path.dirname(jar):
+        return own
     d = os.path.dirname(jar)
     bats = [f for f in os.listdir(d) if f.lower().endswith(".bat")] if os.path.isdir(d) else []
     bats.sort(key=lambda f: (0 if "windows" in f.lower() else 1 if "launcher" in f.lower() else 2, f))

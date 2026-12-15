@@ -342,9 +342,11 @@ class Handler(BaseHTTPRequestHandler):
                 err = randomizer.open_gui()
                 return self._json({"error": err} if err else {"ok": True})
             if self.path == "/api/rnd_jar":
-                p = emulatoren.pick_file("datei", types=("Randomizer ZX (*.jar)", "*.jar"))
+                p = emulatoren.pick_file("datei", types=("Randomizer ZX (*.bat;*.jar)", "*.bat;*.jar"))
                 if p:
-                    randomizer.set_jar(p)
+                    err = randomizer.set_choice(p)
+                    if err:
+                        return self._json({"error": err})
                     log(f"Randomizer gewählt: {p}")
                 return self._json({"ok": True, "path": p})
             if game not in sl.GAMEDATAS:
