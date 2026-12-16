@@ -417,7 +417,7 @@ function renderTeam(){
   if(!rows.length)h+=`<div class="empty">Noch kein Team erkannt. Sobald der Tracker euer Spiel gefunden hat, erscheinen die Pokémon hier – paarweise nebeneinander.</div>`;
   if(rows.length)h+=`<div class="sub" style="margin:-4px 0 8px">Auf ein Paar klicken für Details (Wesen, Werte, Entwicklung …).</div>`;
   for(const r of rows){const c=colOf(r.a);const key=(r.l||r.r||{}).pid;const open=teamOpen===key;
-    h+=`<div class="pair${S.solo?' solo':''}${r.a&&r.a.status==='tot'?' dead':''}${open?' open':''}" style="--c:${c};cursor:pointer" data-trow="${key}">${monSide('p1',r.l,false,r.ghostL)}
+    h+=`<div class="pair${S.solo?' solo':''}${r.a&&(r.a.status==='tot'||lostA(r.a))?' dead':''}${open?' open':''}" style="--c:${c};cursor:pointer" data-trow="${key}">${monSide('p1',r.l,false,r.ghostL)}
       <div class="link"><div class="ch">⛓</div>${esc(r.a?r.a.name:r.an||'ohne Gebiet')}</div>${S.solo?'':monSide('p2',r.r,true,r.ghostR)}</div>`;
     if(open){const ms=S.solo?[['p1',r.l]]:[['p1',r.l],['p2',r.r]];
       h+=`<div class="dgrid ext${S.solo?' solo':''}" style="--c:${c}">${ms.map(([k,m])=>`<div>${m?monCard(m,S.players[k]?.cap?.cap,true):'<div class="empty">–</div>'}</div>`).join('')}</div>`}}
@@ -549,6 +549,8 @@ function monCard(m,cap,noHead){const x=areaOf(m.pid),c=x?colOf(x.a):'#3a4260',N=
   if(DV.evo)h+=evoHtml(m,cap);
   if(DV.att&&m.moves)h+='<div class="moves">'+m.moves.map((mv,j)=>mv?`<span>${esc((G.moves||[])[mv]||mv)}<em>${m.pp?m.pp[j]:''} AP</em></span>`:'').join('')+'</div>';
   return h+'</div>'}
+// Soul Link: einer gefangen, der Partner nicht → zählt als tot (Friedhof, nicht im Todeszähler)
+const lostA=a=>!S.solo&&a.status==='verpasst'&&['p1','p2'].some(k=>a[k]&&a[k].result==='gefangen'&&!a[k].dead);
 function renderBox(){const ks=SLOTS().filter(k=>S.players[k]);let rows=[];
   for(const a of S.areas){
     if(S.solo){const e=a.p1;if(!e||e.result!=='gefangen'||e.dead)continue;const m=inBox('p1',e.pid);if(m)rows.push({a,ms:[m]});continue}
@@ -561,7 +563,7 @@ function renderBox(){const ks=SLOTS().filter(k=>S.players[k]);let rows=[];
   // alle übrigen Box-Pokémon (ohne lebendes Paar): Partner fehlt, gesperrt, ohne Gebiet …
   const shown=new Set(rows.flatMap(r=>r.ms.map(m=>m.pid)));
   for(const k of ks){const rest=(S.players[k].box||[]).filter(m=>!shown.has(m.pid)&&!m.is_egg);
-    const alive=rest.filter(m=>{const x=areaOf(m.pid);return !(x&&(x.e.dead||x.a.status==='tot'))});
+    const alive=rest.filter(m=>{const x=areaOf(m.pid);return !(x&&(x.e.dead||x.a.status==='tot'||(!x.extra&&lostA(x.a))))});
     if(!alive.length)continue;
     h+=`<h2 class="sec"><span>Box${S.solo?'':' · '+esc(S.players[k].name)} · ohne lebendes Paar</span><span>${alive.length}</span></h2>`;
     for(const m of alive){const x=areaOf(m.pid);
@@ -570,11 +572,11 @@ function renderBox(){const ks=SLOTS().filter(k=>S.players[k]);let rows=[];
   $('main').innerHTML=h}
 
 /* ---------- Friedhof ---------- */
-function renderFriedhof(){const rows=S.areas.filter(a=>a.status==='tot'||SLOTS().some(k=>a[k]&&a[k].dead));
+function renderFriedhof(){const rows=S.areas.filter(a=>a.status==='tot'||lostA(a)||SLOTS().some(k=>a[k]&&a[k].dead));
   let h=`<h2 class="sec"><span>Friedhof</span><span>${rows.length}</span></h2>`;
   if(!rows.length)h+='<div class="empty">Noch niemand gestorben. So soll es bleiben.</div>';
   for(const a of rows){const side=(k,r)=>{const e=a[k];if(!e)return `<div class="mon${r?' r':''}"><div class="info ghost">–</div></div>`;
-      return `<div class="mon${r?' r':''}"><div class="pic">${img(e.species)}</div><div class="info"><div class="n">${esc(e.nick||e.name)}</div><div class="l">Lv. ${esc(e.level)} · ${esc(e.dead?(e.dead_cause||'tot'):RES[e.result]||e.result)}</div></div></div>`};
+      return `<div class="mon${r?' r':''}"><div class="pic">${img(e.species)}</div><div class="info"><div class="n">${esc(e.nick||e.name)}</div><div class="l">Lv. ${esc(e.level)} · ${esc(e.dead?(e.dead_cause||'tot'):e.result==='gefangen'&&lostA(a)?'Partner nicht gefangen':RES[e.result]||e.result)}</div></div></div>`};
     h+=`<div class="pair dead${S.solo?' solo':''}" style="--c:#555">${side('p1')}<div class="link"><div class="ch">✝</div>${esc(a.name)}</div>${S.solo?'':side('p2',true)}</div>`}
   $('main').innerHTML=h}
 
