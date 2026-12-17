@@ -1,4 +1,4 @@
-"""Startfenster für den Soul-Link-Tracker (Version 2): Konsole → Spiel → Spielweise."""
+"""Startfenster für den Soul-Link-Tracker (Version 2): Mitspieler → Konsole → Spiel → Run."""
 import json
 import os
 import socket
@@ -298,6 +298,92 @@ def _joiner_new_run(game):
         log(f"Neue ROM für den neuen Run: {res['error']}")
 
 
+# ------------------------------------------------------------ Freundesliste (Hamachi)
+FR = None
+_RUNS_CACHE = {"t": 0, "v": []}
+
+
+def host_runs():
+    """Soul-Link-Runs, die auf diesem PC liegen (aktuelle + alte, ohne Game Over) – für „Run 4 mit dir“."""
+    if time.time() - _RUNS_CACHE["t"] < 15:
+        return _RUNS_CACHE["v"]
+    out = []
+    try:
+        _numbers()
+    except Exception:
+        pass
+    cfg = sl.load_settings()
+    s = STATE["session"]
+    for g in sl.GAMEDATAS:
+        try:
+            if s and s.store and s.mode == "host" and s.cfg.get("game") == g:
+                r = runs.summary(s.store.run.s)
+            else:
+                rp = runs.run_path(sl.DATA_DIR, dict(cfg, mode="host", game=g))
+                if not os.path.exists(rp):
+                    continue
+                runs.ensure_numbers(sl.DATA_DIR, None, rp)
+                r = runs.current(sl.DATA_DIR, dict(cfg, mode="host", game=g))
+        except Exception:
+            r = None
+        if r and r.get("created") and r.get("players") and not r.get("gameover"):
+            out.append({"nr": r.get("nr"), "game": g, "players": r["players"], "cur": True, "created": r.get("created")})
+    try:
+        for r in runs.list_archived(sl.DATA_DIR):
+            if r.get("solo") or r.get("gameover") or not r.get("players"):
+                continue
+            g = next((k for k, t in runs.TITLES.items() if t == r.get("game")), None)
+            if g:
+                out.append({"nr": r.get("nr"), "game": g, "players": r["players"], "cur": False,
+                            "file": r["file"], "created": r.get("created")})
+    except Exception:
+        pass
+    out.sort(key=lambda r: r.get("created") or 0, reverse=True)
+    _RUNS_CACHE.update(t=time.time(), v=out[:15])
+    return _RUNS_CACHE["v"]
+
+
+def presence():
+    cfg = sl.load_settings()
+    s = STATE["session"]
+    p = {"name": (cfg.get("name") or "").strip()[:24], "status": "idle", "runs": host_runs()}
+    if s:
+        g = s.cfg.get("game")
+        p.update(status=s.mode, game=g, title=(sl.GAMEDATAS.get(g) or {}).get("title", ""))
+        if s.store is not None:
+            with s.store.lock:
+                st = s.store.run.s
+                players = [x.get("name", "") for x in st.get("players", {}).values()]
+                p.update(nr=st.get("nr"), players=players)
+            if s.mode == "host":
+                p["open"] = len(players) < 2
+                p["invite"] = {"game": g, "title": p["title"], "nr": p.get("nr"), "players": players,
+                               "code": s.cfg.get("code", ""), "port": s.cfg.get("port") or sl.DEFAULT_PORT}
+    return p
+
+
+def _auto_ask(fid, name):
+    """Anfrage eines Freundes: läuft hier schon der passende Host-Run, sofort einladen."""
+    s = STATE["session"]
+    if not (s and s.mode == "host" and s.store is not None):
+        return
+    with s.store.lock:
+        players = [x.get("name", "").lower() for x in s.store.run.s.get("players", {}).values()]
+    if name.lower() in players or len(players) < 2:
+        FR.answer(fid, True)
+        FR.invite(fid)
+        log(f"{name} will mitspielen – Einladung geschickt.")
+
+
+def start_friends():
+    global FR
+    if FR is None:
+        import freunde
+        FR = freunde.Freunde(sl.DATA_DIR, presence, local_ips, log).start()
+        FR.on_ask = _auto_ask
+    return FR
+
+
 def public_settings(cfg):
     return {k: cfg.get(k, "") for k in ("mode", "name", "code", "host", "port", "rom_name", "autostart", "values", "game", "launch_emu")}
 
@@ -406,6 +492,13 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/emu_status"):
             import emulatoren
             self._json(emulatoren.status())
+        elif self.path.startswith("/api/friends"):
+            v = start_friends().view()
+            v["myname"] = (sl.load_settings().get("name") or "").strip()
+            v["mine"] = host_runs()
+            s = STATE["session"]
+            v["running"] = s.mode if s else ""
+            self._json(v)
         elif self.path.startswith("/api/emus"):
             self._json(detect_emus())
         elif self.path.startswith("/api/state"):
@@ -629,6 +722,25 @@ class Handler(BaseHTTPRequestHandler):
                 ok, msg = emulatoren.launch(body.get("game"), str(body.get("rom") or ""))
                 return self._json({"ok": ok, "info": msg} if ok else {"error": msg})
             return self._json({"error": "nicht gefunden"}, 404)
+        if self.path == "/api/friend":
+            f = start_friends()
+            fid, act = str(body.get("id", "")), body.get("act")
+            if act == "ask":
+                return self._json({"ok": f.ask(fid)})
+            if act == "invite":
+                f.invite(fid)
+                return self._json({"ok": True})
+            if act == "answer":
+                return self._json({"ok": bool(f.answer(fid, body.get("yes")))})
+            if act == "forget":
+                f.forget(fid)
+                return self._json({"ok": True})
+            if act == "name":
+                cfg = sl.load_settings()
+                cfg["name"] = str(body.get("name", "")).strip()[:24]
+                sl.save_settings(cfg)
+                return self._json({"ok": True})
+            return self._json({"error": "unbekannt"})
         if self.path == "/api/start":
             cfg = sl.load_settings()
             cfg["values"] = "original"         # randomisierte Typen/Werte gibt es nicht mehr
@@ -715,10 +827,12 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         old_state = runs.load(runs.run_path(sl.DATA_DIR, cfg))
                     fn = runs.new_run(sl.DATA_DIR, cfg, store)
+                    _RUNS_CACHE["t"] = 0
                     note_purge(old_state, fn)
                     log("Neuer Run gestartet." + (f" Alter Run archiviert als {fn}." if fn else ""))
                 else:
                     fn = runs.restore(sl.DATA_DIR, cfg, str(body.get("file", "")), store)
+                    _RUNS_CACHE["t"] = 0
                     log(f"Run wiederhergestellt: {fn}")
             except Exception as e:
                 return self._json({"error": f"Ging nicht: {e}"})
@@ -770,6 +884,10 @@ def serve():
             except Exception as e:
                 log(f"Emulator konnte nicht gestartet werden: {e}")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        start_friends()
+    except Exception as e:
+        log(f"Freundesliste aus: {e}")
     try:
         import emulatoren
         threading.Thread(target=emulatoren.status, daemon=True).start()   # Emulatoren schon mal suchen

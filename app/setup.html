@@ -116,6 +116,18 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
 .st.todo .v{color:#56607c;font-weight:500}
 .st.can{cursor:pointer}.st.can:hover{filter:brightness(1.15)}
 .nav{display:flex;justify-content:space-between;align-items:center;margin-top:22px}
+.meline{display:flex;align-items:flex-end;gap:12px;margin-bottom:6px}.meline label{flex:1}
+.av{width:38px;height:38px;border-radius:50%;background:#262d42;display:grid;place-items:center;font-weight:700;font-size:15px;position:relative;flex:none}
+.av .d{position:absolute;right:-1px;bottom:-1px;width:11px;height:11px;border-radius:50%;border:2px solid var(--card);background:#445}
+.av .d.on{background:var(--ok)}.av .d.busy{background:var(--warn)}
+.lbl{font-size:11px;text-transform:uppercase;letter-spacing:1.1px;color:#7b84a0;font-weight:700;margin:18px 0 8px}
+.fr{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #1e2333}.fr:first-child{border-top:0}
+.fr .who{flex:1;min-width:0}.fr .who b{font-size:14px}.fr .who .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fr.off b{color:var(--mute)}.fr .plan{font-size:11.5px;color:#c9cfe2;margin-top:2px}
+.fr .x{background:none;border:0;color:#556;font-size:13px;padding:4px}
+#invbox{position:fixed;right:18px;bottom:18px;width:min(380px,calc(100% - 36px));z-index:60;display:grid;gap:10px}
+.inv{background:var(--card);border:1px solid var(--red);border-radius:12px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.inv .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
 </style>
 </head>
 <body>
@@ -136,32 +148,39 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
   <div class="muted" style="margin-top:8px">Heruntergeladene Emulatoren landen im SoulLink-Ordner unter „emulatoren“ – keine Adminrechte nötig. Bei eigenem Pfad bleiben deine Einstellungen (Tasten, BIOS) wie sie sind.</div>
  </div>
  <div class="updline" id="updline" hidden></div>
- <div class="lead" id="lead">Konsole und Spiel wählen. Der Emulator wird automatisch gefunden.</div>
+ <div class="lead" id="lead">Mit wem spielst du? Danach Konsole und Spiel – der Emulator wird automatisch gefunden.</div>
 
  <div id="form">
   <div class="steps" id="steps"></div>
   <div id="err" class="err" hidden style="margin:0 0 14px"></div>
   <div class="pane" id="st1"><div>
-  <div class="grid c2" id="consoles"></div>
+  <div class="meline"><div class="av" id="meav">?<span class="d on"></span></div><label>Dein Name<input type="text" id="name" maxlength="24" autocomplete="off" placeholder="So sehen dich deine Freunde"></label></div>
+  <div class="lbl" id="frhead">Freunde</div>
+  <div class="card" id="friends"><span class="muted">Suche im Netzwerk …</span></div>
+  <div class="grid c2" style="margin-top:12px">
+   <button class="opt" type="button" data-solo="1"><div><b>Allein spielen</b><small>Normaler Nuzlocke</small></div></button>
+   <button class="opt" type="button" data-manual="1" id="manualbtn"><div><b>Von Hand verbinden</b><small>Mit IP und Raum-Code, wie bisher</small></div></button>
+  </div>
+  <div id="manual" hidden style="margin-top:12px">
+  <div class="grid c2">
+   <button class="opt" type="button" data-mode="host"><div><b>Host</b><small>Partner verbindet sich</small></div></button>
+   <button class="opt" type="button" data-mode="join"><div><b>Beitreten</b><small>Zum Partner verbinden</small></div></button>
+  </div>
+  <div class="grid c2" style="margin-top:10px">
+   <label id="codebox">Raum-Code (beide gleich)<input type="password" id="code" autocomplete="off"></label>
+   <label id="hostbox" hidden>IP des Hosts (Hamachi/Radmin)<input type="text" id="host" autocomplete="off" placeholder="z. B. 25.12.34.56"></label>
+  </div>
+  <div class="muted" id="ipbox" style="margin-top:10px" hidden>Deine IP für den Partner: <span id="ips"></span></div>
+  <div class="nav"><span></span><button class="btn pri" id="next1" type="button">Weiter →</button></div>
+  </div>
   </div></div>
   <div class="pane" id="st2" hidden><div>
-  <div class="tiles" id="games"></div>
+  <div class="grid c2" id="consoles"></div>
   <div class="nav"><button class="btn" data-back="1" type="button">← Zurück</button><span></span></div>
   </div></div>
   <div class="pane" id="st3" hidden><div>
-  <div class="grid c3">
-   <button class="opt" type="button" data-mode="host"><div><b>Host</b><small>Partner verbindet sich</small></div></button>
-   <button class="opt" type="button" data-mode="join"><div><b>Beitreten</b><small>Zum Partner verbinden</small></div></button>
-   <button class="opt" type="button" data-mode="solo"><div><b>Solo</b><small>Normaler Nuzlocke</small></div></button>
-  </div>
-  <div class="grid c2" style="margin-top:10px">
-   <label>Dein Name<input type="text" id="name" maxlength="24" autocomplete="off"></label>
-   <label id="codebox">Raum-Code (beide gleich)<input type="password" id="code" autocomplete="off"></label>
-  </div>
-  <label id="hostbox" style="margin-top:10px" hidden>IP des Hosts (Hamachi/Radmin)<input type="text" id="host" autocomplete="off" placeholder="z. B. 25.12.34.56"></label>
-  <div class="muted" id="ipbox" style="margin-top:10px" hidden>Deine IP für den Partner: <span id="ips"></span></div>
-  <div class="nav"><button class="btn" data-back="1" type="button">← Zurück</button><button class="btn pri" id="next3" type="button">Weiter →</button></div>
-
+  <div class="tiles" id="games"></div>
+  <div class="nav"><button class="btn" data-back="1" type="button">← Zurück</button><span></span></div>
   </div></div>
   <div class="pane" id="st4" hidden><div>
   <div class="card" id="runcard"><span class="muted">Lädt …</span></div>
@@ -189,6 +208,7 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
   <div class="card" style="margin-top:20px"><b id="runtitle">Tracker läuft</b><div class="muted" id="runinfo" style="margin-top:6px"></div>
    <div style="margin-top:12px;display:flex;gap:8px"><button class="btn pri" id="open" type="button">Tracker öffnen</button><button class="btn" id="quit" type="button">Beenden</button></div></div>
  </div>
+ <div id="invbox"></div>
  <details><summary>Protokoll</summary><pre id="log"></pre></details>
 </div>
 <script>
@@ -202,15 +222,17 @@ const GAMES={gba:[['e','Pokémon Smaragd','Hoenn · noch im Test','#2e8b57','Sm'
                     ['us','Pokémon Ultra Sonne','Alola · noch im Test','#e0782a','US'],['um','Pokémon Ultra Mond','Alola · noch im Test','#5a3fb0','UM']]};
 let con=null,game=null,mode=null,built=false,EM={};
 let cur=1;const MODE_N={host:'Host',join:'Beitreten',solo:'Solo'};
-function canGo(n){return n<=1||(n<=2&&!!con)||(n<=3&&!!con&&!!game)||(n<=4&&!!con&&!!game&&!!mode&&!!$('name').value.trim()&&(mode!=='join'||!!$('host').value.trim()))}
-function go(n){if(!canGo(n))return;if(n<cur){if(n<=2){game=null;renderGames()}if(n<=1){con=null;renderConsoles();renderGames()}}cur=n;for(let i=1;i<=4;i++)$('st'+i).hidden=i!==n;if(n===4)loadRun();stages();window.scrollTo({top:0})}
+let FRSEL=null,JPORT=0;          // gewählter Freund {id,name,run}; Port aus einer Einladung
+function who(){return !!mode&&!!$('name').value.trim()&&(mode!=='join'||!!$('host').value.trim())}
+function canGo(n){return n<=1||(n<=2&&who())||(n<=3&&who()&&!!con)||(n<=4&&who()&&!!con&&!!game)}
+function go(n){if(!canGo(n))return;if(n<cur){if(n<=3){game=null;renderGames()}if(n<=2){con=null;renderConsoles();renderGames()}if(n<=1){FRSEL=null;JPORT=0;renderFriends()}}cur=n;for(let i=1;i<=4;i++)$('st'+i).hidden=i!==n;if(n===4)loadRun();stages();window.scrollTo({top:0})}
 function stages(){const C=CONSOLES.find(c=>c[0]===con),G=(GAMES[con]||[]).find(g=>g[0]===game);
   const cf=C&&coverFile(C[1]),nm=$('name').value.trim();
-  const v=[C?(cf?`<img src="/covers/${encodeURIComponent(cf)}" alt="">`:`<div class="${C[3]}"></div>`)+`<span class="v">${esc(C[1].replace('Nintendo ',''))}</span>`:'<span class="v">wählen …</span>',
-    G?`<img src="${coverUrl(G[0])}" alt=""><span class="v">${esc(G[1].replace('Pokémon ',''))}</span>`:'<span class="v">'+(cur>=2?'wählen …':'–')+'</span>',
-    `<span class="v">${mode?esc(MODE_N[mode]+(nm?' · '+nm:'')):(cur>=3?'wählen …':'–')}</span>`,
-    `<span class="v">${cur===4&&S&&mode!=='join'?(S.run&&S.run.created?'Run '+esc(S.run.nr||'?'):'Neuer Run'):'–'}</span>`];
-  const L=['Konsole','Spiel','Spielweise','Run'];
+  const v=[`<span class="v">${FRSEL?'Mit '+esc(FRSEL.name)+(mode==='join'?' · beitreten':' · du hostest'):mode?esc(MODE_N[mode]+(nm?' · '+nm:'')):'wählen …'}</span>`,
+    C?(cf?`<img src="/covers/${encodeURIComponent(cf)}" alt="">`:`<div class="${C[3]}"></div>`)+`<span class="v">${esc(C[1].replace('Nintendo ',''))}</span>`:'<span class="v">'+(cur>=2?'wählen …':'–')+'</span>',
+    G?`<img src="${coverUrl(G[0])}" alt=""><span class="v">${esc(G[1].replace('Pokémon ',''))}</span>`:'<span class="v">'+(cur>=3?'wählen …':'–')+'</span>',
+    `<span class="v">${cur===4&&S&&mode!=='join'?(needNew()?'Neuer Run':S.run&&S.run.created?'Run '+esc(S.run.nr||'?'):'Neuer Run'):'–'}</span>`];
+  const L=['Mitspieler','Konsole','Spiel','Run'];
   setHTML($('steps'),L.map((l,i)=>{const n=i+1,cls=n<cur?'done':n===cur?'cur':'todo';
     return `<button class="st ${cls}${n!==cur&&canGo(n)?' can':''}" type="button" data-step="${n}"><span class="n">${n} · ${l}${n<cur?' ✓':''}</span><span class="row">${v[i]}</span></button>`}).join(''))}
 function setHTML(el,h){if(el.dataset.h!==h){el.innerHTML=h;el.dataset.h=h}}
@@ -232,7 +254,7 @@ function renderGames(){const list=(GAMES[con]||[]).slice().sort((a,b)=>GEN_OF[a[
     :'<span class="muted">Erst die Konsole wählen.</span>');stages()}
 function setCon(k){if(con!==k){con=k;game=null}renderConsoles();renderGames();loadRun()}
 function setGame(g){game=g;renderGames();loadRun()}
-function setMode(m){mode=m;pressed('[data-mode]','mode',m);$('hostbox').hidden=m!=='join';$('codebox').hidden=m==='solo';$('ipbox').hidden=m!=='host';
+function setMode(m){mode=m;pressed('[data-mode]','mode',m);if(m==='solo')$('manual').hidden=true;$('hostbox').hidden=m!=='join';$('codebox').hidden=m==='solo';$('ipbox').hidden=m!=='host';
   $('start').textContent=m==='join'?'Verbinden':'Run starten';loadRun()}
 function showErr(t){$('err').hidden=!t;$('err').textContent=t||''}
 const CON_OF={e:'gba',fr:'gba',lg:'gba',hg:'ds',ss:'ds',platin:'ds',b2:'ds',x:'3ds',y:'3ds',or:'3ds',as:'3ds',us:'3ds',um:'3ds'};
@@ -318,8 +340,12 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     if(r.error)return alertIn(r.error);RM.busy=true;RM.started=false;rmRender();setTimeout(rmPoll,800)}});
 function alertIn(t){const d=document.createElement('div');d.className='err';d.textContent=t;$('rmbody').appendChild(d)}
 async function doStart(rom){const b=$('start');b.disabled=true;
-  const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom})})).json();
-  b.disabled=false;if(r.error){$('rmodal').hidden=true;showErr(r.error)}else if(r.info)$('runinfo').textContent=r.info;poll()}
+  const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom})})).json();
+  b.disabled=false;if(r.error){$('rmodal').hidden=true;showErr(r.error)}else{afterStart();if(r.info)$('runinfo').textContent=r.info}poll()}
+function needNew(){if(!FRSEL||mode!=='host'||!S||!S.run||!S.run.created)return false;const pl=(S.run.players||[]).map(x=>x.toLowerCase()),me=$('name').value.trim().toLowerCase();
+  return !pl.includes(FRSEL.name.toLowerCase())&&pl.some(x=>x!==me)}
+async function preStart(){if(!needNew())return;const r=await (await fetch('/api/new_run',{method:'POST',body:JSON.stringify({mode,game})})).json();if(r.error)showErr(r.error);await loadRun()}
+function afterStart(){if(FRSEL&&mode==='host')fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'invite',id:FRSEL.id})})}
 async function loadChoices(force){const k=game+'|'+mode+'|'+romKey;if(!game||!$('launch').checked)return;
   const changed=rcFor!==k;if(changed){rcFor=k;rcSel='';rcOther=''}
   if(!force&&!changed&&Date.now()-rcT<15000)return;rcT=Date.now();
@@ -357,9 +383,10 @@ async function loadLib(force){if($('libpanel').hidden)return;
 }
 let S=null,runAsk=false;
 function renderRun(){if(!S)return;stages();const r=S.run;romKey=(S.rom_file||{}).key||'';renderLaunch();
-  if(mode==='join'){setHTML($('runcard'),'<span class="muted">Den Run verwaltet der Host.</span>');return}
+  if(mode==='join'){setHTML($('runcard'),`<span class="muted">${FRSEL?'Du trittst dem Run von '+esc(FRSEL.name)+' bei. ':''}Den Run verwaltet der Host.</span>`);return}
   if(!game){setHTML($('runcard'),'<span class="muted">Erst das Spiel wählen.</span>');return}
-  let h=r&&r.created?`<div class="runrow"><div><b>Run ${r.nr||'?'} wird fortgesetzt</b><div class="muted">${runLine(r)} · angelegt ${fmt(r.created)}</div></div>
+  if(needNew()){setHTML($('runcard'),`<div class="runrow"><div><b>Neuer Run mit ${esc(FRSEL.name)}</b><div class="muted">Run ${r.nr||'?'} (${esc((r.players||[]).join(' & '))}) wird beim Start archiviert und bleibt unter „Alte Runs“ erhalten.</div></div></div>`);return}
+  let h=r&&r.created?`<div class="runrow"><div><b>Run ${r.nr||'?'} wird fortgesetzt${FRSEL?' – mit '+esc(FRSEL.name):''}</b><div class="muted">${runLine(r)} · angelegt ${fmt(r.created)}</div></div>
     ${runAsk?`<span><button class="btn" data-run="no" type="button">Abbrechen</button> <button class="btn" data-run="new" type="button" style="border-color:var(--red)">Ja, neuer Run</button></span>`:'<button class="btn" data-run="ask" type="button">Neuer Run</button>'}</div>`
     :`<div class="muted">Neuer Run ${r&&r.nr?r.nr:''} wird beim Start angelegt.</div>`;
   if(S.runs&&S.runs.length)h+=`<details style="margin-top:8px"><summary>Alte Runs (${S.runs.length})</summary>${S.runs.map(x=>`<div class="runrow"><div><b>Run ${x.nr||'?'}</b><div class="muted">${runLine(x)} · ${fmt(x.created)}</div></div><button class="btn" data-restore="${esc(x.file)}" type="button">Wiederherstellen</button></div>`).join('')}</details>`;
@@ -379,15 +406,84 @@ async function poll(){
     if(RANDOMIZE&&!RM.switch&&$('rmodal').hidden){game=s.settings.game||game;mode=s.mode;RM.switch=true;openRand()}}
   else if(s.error)showErr(s.error);
   $('log').textContent=s.logs.join('\n');renderRun()}
+/* ---------- Freunde (Hamachi) ---------- */
+let FD={friends:[],incoming:[],answers:[],mine:[]},WAIT=null,FRMSG='',ANS_SEEN={};
+const TT=k=>(GAMES[CON_OF[k]]||[]).find(g=>g[0]===k)?.[1]||k;
+const eqn=(a,b)=>String(a||'').toLowerCase()===String(b||'').toLowerCase();
+function ago(t){const m=Math.round((Date.now()/1000-t)/60);return m<2?'gerade eben':m<60?'vor '+m+' Min.':m<1440?'vor '+Math.round(m/60)+' Std.':'vor '+Math.round(m/1440)+' Tagen'}
+function plan(f){const me=$('name').value.trim(),has=(r,n)=>(r.players||[]).some(p=>eqn(p,n));
+  const mine=(FD.mine||[]).find(r=>has(r,f.name)),theirs=(f.runs||[]).find(r=>has(r,me));
+  if(f.status==='host'&&f.game&&((f.players||[]).some(p=>eqn(p,me))||f.open))return{role:'ask',game:f.game,label:`Run ${f.nr||'?'} · ${TT(f.game)} – ${f.name} hostet`};
+  if(theirs&&(!mine||(theirs.created||0)>(mine.created||0)))return{role:'ask',game:theirs.game,label:`Run ${theirs.nr||'?'} · ${TT(theirs.game)} – ${f.name} hostet`};
+  if(mine)return{role:'host',run:mine,label:`Run ${mine.nr||'?'} · ${TT(mine.game)} – du hostest`};
+  return{role:'host',run:null,label:'Neuer Run – du hostest'}}
+function fstatus(f){if(!f.online)return'Offline · zuletzt '+ago(f.seen);
+  if(f.status==='idle'||!f.status)return'Online · wartet';
+  const with_=(f.players||[]).filter(p=>!eqn(p,f.name));
+  return `Spielt ${esc(TT(f.game))}${f.nr?' · Run '+f.nr:''}${f.status==='solo'?' · allein':with_.length?' mit '+esc(with_.join(' & ')):f.status==='host'?' · wartet auf Partner':''}`}
+function renderFriends(){const L=FD.friends||[],on=L.filter(f=>f.online).length,me=$('name').value.trim();
+  $('meav').firstChild.textContent=(me[0]||'?').toUpperCase();
+  $('frhead').textContent=`Freunde${L.length?' · '+on+' online':''}`;
+  let h=L.length?L.map(f=>{const p=plan(f),busy=f.online&&f.status&&f.status!=='idle',w=WAIT&&WAIT.id===f.id,sel=FRSEL&&FRSEL.id===f.id;
+    return `<div class="fr${f.online?'':' off'}"><div class="av">${esc((f.name[0]||'?').toUpperCase())}<span class="d ${f.online?busy?'busy':'on':''}"></span></div>
+     <div class="who"><b>${esc(f.name)}</b><div class="muted">${fstatus(f)}</div>${f.online?`<div class="plan">${esc(p.label)}</div>`:''}</div>
+     ${w?`<span class="muted">Warte auf ${esc(f.name)} …</span><button class="btn mini" data-fcancel="${esc(f.id)}" type="button">Abbrechen</button>`
+       :f.online?`<button class="btn${sel?'':' pri'}" data-fplay="${esc(f.id)}" type="button" style="padding:8px 16px;font-size:13px">${sel?'Gewählt ✓':'Spielen'}</button>`
+       :`<button class="x" data-fforget="${esc(f.id)}" type="button" title="Aus der Liste entfernen">✕</button>`}</div>`}).join('')
+    :`<div class="muted">${FD.error?esc(FD.error):'Noch niemand gefunden. Freunde erscheinen hier, sobald sie die App im selben Hamachi-Netzwerk offen haben.'}</div>`;
+  if(!me)h+=`<div class="muted" style="margin-top:8px;color:var(--warn)">Gib oben deinen Namen ein – erst dann sehen dich die anderen.</div>`;
+  if(FRMSG)h+=`<div class="muted" style="margin-top:8px;color:var(--warn)">${esc(FRMSG)}</div>`;
+  setHTML($('friends'),h);renderInv()}
+function renderInv(){const I=(FD.incoming||[]).filter(q=>!(q.kind==='inv'&&WAIT&&WAIT.id===q.id));
+  setHTML($('invbox'),I.map(q=>`<div class="inv"><div style="display:flex;gap:10px;align-items:center"><div class="av">${esc((q.name[0]||'?').toUpperCase())}</div><div><b>${esc(q.name)} will mit dir spielen</b><div class="muted">${q.kind==='inv'?`Soul Link · ${q.nr?'Run '+q.nr+' · ':''}${esc(TT(q.game))} · ${esc(q.name)} hostet`:'Du hostest – danach Spiel und ROM wählen.'}</div></div></div>
+    <div class="acts"><button class="btn" data-fno="${esc(q.id)}" type="button">Ablehnen</button><button class="btn pri" data-fyes="${esc(q.id)}" type="button" style="padding:8px 16px;font-size:13px">Annehmen</button></div></div>`).join(''))}
+async function loadFriends(){if(S&&S.running)return;try{FD=await (await fetch('/api/friends',{cache:'no-store'})).json()}catch(e){return}
+  for(const a of FD.answers||[]){const k=a.id+a.t;if(ANS_SEEN[k])continue;ANS_SEEN[k]=1;
+    if(!a.yes&&WAIT&&WAIT.id===a.id){FRMSG=`${a.name} hat abgelehnt.`;WAIT=null}}
+  if(WAIT&&Date.now()-WAIT.t>300000){FRMSG=`${WAIT.name} hat nicht geantwortet.`;WAIT=null}
+  const inv=(FD.incoming||[]).find(q=>q.kind==='inv'&&WAIT&&WAIT.id===q.id);
+  if(inv){WAIT=null;acceptInv(inv);return}
+  renderFriends()}
+function playAsHost(f,p){FRSEL={id:f.id,name:f.name};JPORT=0;setMode('host');showErr('');
+  if(p.run){con=CON_OF[p.run.game];game=p.run.game;renderConsoles();renderGames();
+    const fin=()=>{renderFriends();go(4)};
+    if(!p.run.cur)return fetch('/api/restore_run',{method:'POST',body:JSON.stringify({mode:'host',game,file:p.run.file})}).then(r=>r.json()).then(j=>{if(j.error)showErr(j.error);fin()});
+    return fin()}
+  con=null;game=null;renderConsoles();renderGames();renderFriends();go(2)}
+async function acceptInv(q){await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'answer',id:q.id,yes:true})});
+  FRSEL={id:q.id,name:q.name};setMode('join');$('host').value=q.ip||'';$('code').value=q.code||'';JPORT=q.port||0;
+  con=CON_OF[q.game]||null;game=q.game||null;renderConsoles();renderGames();renderFriends();
+  if(!con||!game){showErr('Die Einladung enthält kein Spiel.');return}
+  go(4);await loadRun();if($('launch').checked){rcFor='';await loadChoices(true)}
+  $('start').click()}
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.fplay){const f=(FD.friends||[]).find(x=>x.id===d.fplay);if(!f)return;FRMSG='';
+    if(!$('name').value.trim()){FRMSG='Bitte erst deinen Namen eingeben.';return renderFriends()}
+    const p=plan(f);
+    if(p.role==='ask'){WAIT={id:f.id,name:f.name,t:Date.now()};await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'ask',id:f.id})});renderFriends()}
+    else playAsHost(f,p)}
+  else if(d.fcancel){WAIT=null;renderFriends()}
+  else if(d.fforget){await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'forget',id:d.fforget})});loadFriends()}
+  else if(d.fno){await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'answer',id:d.fno,yes:false})});loadFriends()}
+  else if(d.fyes){const q=(FD.incoming||[]).find(x=>x.id===d.fyes);if(!q)return;
+    if(q.kind==='inv')return acceptInv(q);
+    await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'answer',id:q.id,yes:true})});
+    const f=(FD.friends||[]).find(x=>x.id===q.id)||{id:q.id,name:q.name};const p=plan(f);
+    playAsHost(f,p.role==='host'?p:{run:null});loadFriends()}});
+let nmT=0;$('name').addEventListener('input',()=>{clearTimeout(nmT);nmT=setTimeout(()=>fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'name',name:$('name').value.trim()})}),600);renderFriends()});
+setInterval(loadFriends,2000);setTimeout(loadFriends,300);
+
 let opened=false;
 function openUi(s){const c=$('code').value.trim();location.href=s.ui_url+'&back='+encodeURIComponent(location.origin)+(c?'#code='+encodeURIComponent(c):'')}
 document.addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.con){setCon(d.con);go(2)}
-  else if(d.game){setGame(d.game);go(3)}
-  else if(d.mode){setMode(d.mode);stages()}
+  if(d.con){setCon(d.con);go(3)}
+  else if(d.game){setGame(d.game);go(4)}
+  else if(d.mode){FRSEL=null;JPORT=0;setMode(d.mode);stages()}
+  else if(d.solo){if(!$('name').value.trim())return showErr('Bitte deinen Namen eingeben.');showErr('');FRSEL=null;JPORT=0;setMode('solo');go(2)}
+  else if(d.manual){$('manual').hidden=!$('manual').hidden;if(!$('manual').hidden&&mode==='solo')mode=null;pressed('[data-mode]','mode',mode)}
   else if(d.step){showErr('');go(+d.step)}
   else if(d.back){showErr('');go(cur-1)}
-  else if(b.id==='next3'){showErr('');if(!mode)return showErr('Bitte Host, Beitreten oder Solo wählen.');if(!$('name').value.trim())return showErr('Bitte deinen Namen eingeben.');if(mode==='join'&&!$('host').value.trim())return showErr('Bitte die IP des Hosts eingeben.');go(4)}
+  else if(b.id==='next1'){showErr('');if(!mode)return showErr('Bitte Host oder Beitreten wählen.');if(!$('name').value.trim())return showErr('Bitte deinen Namen eingeben.');if(mode==='join'&&!$('host').value.trim())return showErr('Bitte die IP des Hosts eingeben.');FRSEL=null;JPORT=0;go(2)}
   else if(d.run==='ask'){runAsk=true;renderRun()}else if(d.run==='no'){runAsk=false;renderRun()}
   else if(d.run==='new'){runAsk=false;const r=await (await fetch('/api/new_run',{method:'POST',body:JSON.stringify({mode,game})})).json();if(r.error)showErr(r.error);loadRun()}
   else if(d.restore){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Sicher? Nochmal klicken';return}
@@ -412,13 +508,14 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
   else if(b.id==='open')openUi(S);
   else if(b.id==='quit'){try{await fetch('/api/quit',{method:'POST',body:'{}'})}catch(e){}$('runtitle').textContent='Tracker beendet – Fenster kann geschlossen werden.'}
   else if(b.id==='start'){showErr('');
+    if(checkForm())await preStart();
     if($('launch').checked&&rcSel==='rand'&&(ES[con]||{}).ok){if(!checkForm())return;return openRand()}
     if(!con)return showErr('Bitte die Konsole wählen.');if(!game)return showErr('Bitte das Spiel wählen.');
     if(!mode)return showErr('Bitte Host, Beitreten oder Solo wählen.');if(!$('name').value.trim())return showErr('Bitte deinen Namen eingeben.');
     if(mode==='join'&&!$('host').value.trim())return showErr('Bitte die IP des Hosts eingeben.');
     b.disabled=true;
-    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom:$('launch').checked?chosenRom():''})})).json();
-    b.disabled=false;if(r.error)showErr(r.error);else if(r.info)$('runinfo').textContent=r.info;poll()}});
+    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom:$('launch').checked?chosenRom():''})})).json();
+    b.disabled=false;if(r.error)showErr(r.error);else{afterStart();if(r.info)$('runinfo').textContent=r.info}poll()}});
 document.addEventListener('click',e=>{const a=e.target.closest('[data-openemu]');if(!a)return;e.preventDefault();$('emupanel').hidden=false;loadEmus();window.scrollTo({top:0,behavior:'smooth'})});
 $('name').addEventListener('input',stages);
 $('launch').addEventListener('change',()=>{renderLaunch();loadChoices(true)});
