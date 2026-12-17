@@ -336,14 +336,15 @@ function renderTop(){
   const pc=$('partnerchip');
   if(S.solo){pc.hidden=true}else{pc.hidden=false;const ps=SLOTS().map(k=>S.players[k]).filter(Boolean);
     pc.innerHTML=ps.length<2?'<span class="dot"></span>Warte auf Partner':ps.map(p=>`<span class="dot ${dotCls(p)}" title="${online(p)?'im Spiel':reach(p)?esc(p.info||'Tracker verbunden, sein Spiel wird gerade nicht gelesen'):'offline'}"></span>${esc(p.name)}`).join(' &nbsp;')}
-  $('newrunbtn').hidden=!RUNS.manage;
+  $('newrunbtn').hidden=!canNew();
   document.title=`SoulLink Tracker · ${cur&&cur.nr?'Run '+cur.nr:''}`}
 
 /* ---------- Meldungen ---------- */
 function alertsHtml(){let h='';
+  if((S.waiting||[]).length){const w=S.waiting.map(esc).join(' und ');h+=`<div class="al q"><span><b>Neuer Run:</b> Warte auf ${w} – die neue ROM wird geladen. Bis dahin zählt von ${w} nichts.</span></div>`}
   if(S.new_save){const n=esc(S.new_save.name);
     h+=`<div class="al q"><span><b>Neuer Spielstand bei ${n} erkannt</b> (andere Trainer-ID als in diesem Run). Bis du entscheidest, trägt der Tracker für ${n} nichts ein.</span>
-      ${RUNS.manage?'<button class="btn pri" data-dlg="newrun">Neuen Run starten</button>':''}<button class="btn" data-act="samesave">Ist derselbe Run</button></div>`}
+      ${canNew()?'<button class="btn pri" data-dlg="newrun">Neuen Run starten</button>':''}<button class="btn" data-act="samesave">Ist derselbe Run</button></div>`}
   if(S.gameover)h+=`<div class="al bad"><span><b>Game Over:</b> ${esc(S.players[S.gameover.slot]?.name)} hat einen Kampf verloren. Nach Nuzlocke-Regeln ist der Run vorbei.</span><button class="btn" data-act="gameover">Weiterspielen</button></div>`;
   for(const pr of S.prompts){
     if(pr.kind==='shiny'){const nm=esc(pr.mon.nick||spName(pr.mon.species));const ot=pr.slot==='p1'?'p2':'p1';
@@ -634,7 +635,7 @@ function renderRunView(R){const sel=window.SL_SEL||'',A=R.archived||[];
 function renderRun(){const R=RUNS;
   if(VIEW)return renderRunView(R);
   let h=`<h2 class="sec"><span>Aktueller Run</span></h2><div class="card">${R.current?`<div style="font-size:16px;font-weight:700">Run ${R.current.nr||'?'}</div><div class="sub" style="margin-top:4px">${runLine(R.current)} · angelegt ${fmtT(R.current.created)}</div>`:'<span class="sub">Lädt …</span>'}
-    ${VIEW?'':R.manage?'<div style="margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center"><button class="btn pri" data-dlg="newrun">Neuen Run starten</button><label class="check" style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="delgo"'+(R.del_gameover?' checked':'')+'> Game-Over-Runs beim nächsten „Neuer Run“ in den Papierkorb (Tracker-Daten, ROM, 3DS-Spielstand)</label></div>':'<div class="sub" style="margin-top:10px">Runs wechseln kann nur der Host.</div>'}</div>`;
+    ${VIEW?'':R.manage?'<div style="margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center"><button class="btn pri" data-dlg="newrun">Neuen Run starten</button><label class="check" style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="delgo"'+(R.del_gameover?' checked':'')+'> Game-Over-Runs beim nächsten „Neuer Run“ in den Papierkorb (Tracker-Daten, ROM, 3DS-Spielstand)</label></div>':canNew()?'<div style="margin-top:12px"><button class="btn pri" data-dlg="newrun">Neuen Run starten</button><div class="sub" style="margin-top:8px">Alte Runs zurückholen kann nur der Host.</div></div>':'<div class="sub" style="margin-top:10px">Runs wechseln kann nur der Host.</div>'}</div>`;
   if(!VIEW&&R.manage){if(!ONL&&!ONL_LOADING){ONL_LOADING=true;loadOnl()}
     const o=ONL||{};const ago=o.last?Math.round((Date.now()/1000-o.last)/60):null;
     h+=`<h2 class="sec"><span>Handy-Ansicht · Run online teilen</span></h2><div class="card form"><span class="sub">Lädt den aktuellen Stand in ein geheimes GitHub-Gist. Über den Link siehst du den Run am Handy – auch unterwegs und wenn dieser PC aus ist (dann den letzten Stand). Nur anschauen, nichts ändern. Token einmal <a href="https://github.com/settings/tokens/new?scopes=gist&description=SoulLink%20Handy-Ansicht" target="_blank" rel="noopener" style="color:var(--ink)">hier bei GitHub erstellen</a> (Ablauf z. B. „No expiration“, nur Haken bei „gist“) und unten einfügen.</span>
@@ -727,8 +728,9 @@ async function load(){if(busy)return;busy=true;
   busy=false}
 let LAST_RU='';async function loadRuns(){try{const tx=await (await fetch('/api/runs',{cache:'no-store'})).text();if(tx===LAST_RU)return;LAST_RU=tx;RUNS=JSON.parse(tx);if(S)render()}catch(e){}}
 async function loadG(){try{G=await (await fetch('/api/gamedata')).json()}catch(e){}}
+function canNew(){return !VIEW&&!!S&&(RUNS.manage||(!S.solo&&!!ME&&Object.values(S.players||{}).some(p=>(p.name||'').toLowerCase()===ME)))}
 async function runPost(path,body){runMsg='';
-  try{const j=await (await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:store.get('sl_code',''),...body})})).json();if(j.error)runMsg=j.error}catch(e){runMsg='Host nicht erreichbar.'}
+  try{const j=await (await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:store.get('sl_code',''),me:ME,...body})})).json();if(j.error)runMsg=j.error}catch(e){runMsg='Host nicht erreichbar.'}
   document.querySelectorAll('.modal').forEach(m=>m.hidden=true);openRow=null;LAST_ST='';LAST_RU='';await loadG();await load();await loadRuns()}
 
 document.addEventListener('click',ev=>{
@@ -744,6 +746,7 @@ document.addEventListener('click',ev=>{
   if(ds.jswitch){runPost('/api/run_restore',{file:ds.jswitch});return}
   if(ds.jno){fetch('/api/join_no',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:store.get('sl_code',''),name:ds.jno})}).then(()=>{LAST_ST='';load()});return}
   if(ds.run==='new'||ds.jnew)(async()=>{await runPost('/api/run_new',{});if(runMsg)return;
+    if(!RUNS.manage){runMsg='Neuer Run gestartet – deine App lädt gleich die neue ROM.';render();return}
     try{runMsg='Neue ROM wird geladen …';render();const j=await (await fetch(BACK+'/api/run_switch',{method:'POST',body:'{}'})).json();
       if(j.randomize){location.href=BACK+'/?randomize=1';return}
       runMsg=j.error?('Neue ROM: '+j.error):j.info||'';render()}catch(e){runMsg='';render()}})();

@@ -43,8 +43,20 @@ def start_session(cfg):
         STATE["session"] = sess.start()
         if sess.store is not None and sess.mode != "join":
             # „Neuer Run“ im Tracker: Spiel-Leser anhalten, bis switch_rom die neue ROM geladen hat
-            sess.store.on_new_run = lambda: (sl.load_settings().get("launch_emu", True) and sess.watcher
-                                            and sess.watcher.hold())
+            def _hold():
+                if sl.load_settings().get("launch_emu", True):
+                    sess.store.switching = True
+                    if sess.watcher:
+                        sess.watcher.hold()
+            sess.store.on_new_run = _hold
+
+            def _remote_new():               # der Mitspieler hat „Neuer Run“ gedrückt: eigene ROM selbst laden
+                def go():
+                    res = switch_rom(auto_randomize=True)
+                    if res.get("error"):
+                        log(f"Neue ROM für den neuen Run: {res['error']}")
+                threading.Thread(target=go, daemon=True).start()
+            sess.store.on_remote_new_run = _remote_new
 
             def _restored():                # alter Run gewählt: seine ROM + seinen Spielstand laden
                 if not sl.load_settings().get("launch_emu", True):
@@ -232,6 +244,12 @@ def purge_pending():
 
 def switch_rom(rom="", auto_randomize=False, existing_only=False):
     res = _switch_rom(rom, auto_randomize, existing_only)
+    s = STATE["session"]
+    if s and not res.get("randomize"):
+        if s.store is not None:
+            s.store.switching = False
+        elif s.mode == "join" and res.get("ok") and getattr(s, "_host_run", None):
+            s.set_rom_run(s._host_run)       # Host weiß jetzt: meine ROM passt zum neuen Run
     if not res.get("randomize"):
         threading.Thread(target=lambda: (time.sleep(3), purge_pending()), daemon=True).start()
     s = STATE["session"]
@@ -282,6 +300,9 @@ def _switch_rom(rom="", auto_randomize=False, existing_only=False):
         return {"randomize": True, "game": game}
     fresh = not rombib_same(emulatoren.get_rom(key), rom)
     emulatoren.set_rom(key, rom)
+    if not fresh and rombib_same(emulatoren.LAST_ROM.get(game), rom) and \
+            not emulatoren.save_needs_change(game, nr, False):
+        return {"ok": True, "rom": rom, "info": "Die ROM dieses Runs läuft schon."}
     ok, info = emulatoren.swap_rom(game, rom, new_run=fresh, run_nr=nr)
     if not ok:
         log(f"Emulator: {info}")

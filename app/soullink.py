@@ -541,6 +541,8 @@ class RunStore:
         self.wrong = {}          # Mitspieler mit anderem Spiel: name -> (spiel, zeit)
         self.join_req = {}       # fremder Spieler will in einen vollen Run: name.lower() -> {name, t, run}
         self.join_no = {}        # abgelehnt: name.lower() -> zeit
+        self.rom_runs = {}       # Mitspieler: name.lower() -> zu welchem Run (created) seine geladene ROM gehört
+        self.switching = False   # Host lädt gerade die ROM für einen neuen Run
 
     def replace_state(self, state):
         """Anderen Run übernehmen (neuer Run oder wiederhergestellter) – auch während der Tracker läuft."""
@@ -676,7 +678,13 @@ class RunStore:
                     v["warnings"] = [f"{name} hat {GAMEDATAS[g]['title']} geladen, der Run ist aber "
                                      f"{GAMEDATAS[cur]['title']} – bis er wechselt, wird von ihm nichts gezählt."] + \
                         list(v.get("warnings") or [])
-            return v
+            cr = self.run.s.get("created")
+            wait = [p.get("name") for p in self.run.s.get("players", {}).values()
+                    if p.get("name") and self.rom_runs.get(p["name"].lower()) not in (None, cr)]
+            if self.switching and self.host:
+                wait.insert(0, self.host)
+            v["waiting"] = wait
+        return v
 
 
 _STARTER_LOGGED = set()
@@ -814,7 +822,17 @@ def make_handler(store, code, run_ctx=None):
             if code and body.get("code") != code:
                 return self._json({"error": "Falscher Raum-Code"}, 403)
             if self.path == "/api/event":
-                res = store.event(str(body.get("name", "?"))[:24], body.get("event") or {})
+                nm, ev = str(body.get("name", "?"))[:24], body.get("event") or {}
+                rr = body.get("rom_run")
+                if rr is not None:
+                    with store.lock:
+                        store.rom_runs[nm.lower()] = rr
+                        stale = rr != store.run.s.get("created")
+                    if stale and ev.get("kind") != "status":
+                        # Mitspieler hat noch die ROM des alten Runs geladen – nichts davon in den neuen Run
+                        return self._json({"ok": True, "waiting": True, "run_created": store.run.s.get("created"),
+                                           "run_nr": store.run.s.get("nr")})
+                res = store.event(nm, ev)
                 if isinstance(res, dict):
                     res = dict(res, run_created=store.run.s.get("created"), run_nr=store.run.s.get("nr"))
                 self._json(res)
@@ -882,8 +900,15 @@ def make_handler(store, code, run_ctx=None):
                     self._json({"error": f"Einstellungen nicht verfügbar: {e}"})
             elif self.path in ("/api/run_new", "/api/run_restore"):
                 import runs
-                if run_ctx is None or not self._local():
+                remote = not self._local()
+                if run_ctx is None or (remote and self.path == "/api/run_restore"):
                     return self._json({"error": "Den Run kann nur der Host auf seinem PC wechseln."}, 403)
+                if remote:
+                    me = str(body.get("me") or "").lower()
+                    with store.lock:
+                        pl = [p.get("name", "").lower() for p in store.run.s.get("players", {}).values()]
+                    if store.run.s.get("solo") or not me or me not in pl:
+                        return self._json({"error": "Nur Spieler dieses Runs können einen neuen Run starten."}, 403)
                 try:
                     if self.path == "/api/run_new":
                         cb = getattr(store, "on_new_run", None)
@@ -895,6 +920,12 @@ def make_handler(store, code, run_ctx=None):
                         ca = getattr(store, "on_archived", None)
                         if ca:
                             ca(old_state, fn)
+                        if remote:
+                            with store.lock:
+                                store.run.log(None, f"{body.get('me')} hat einen neuen Run gestartet.")
+                            rn = getattr(store, "on_remote_new_run", None)
+                            if rn:
+                                rn()              # der Mitspieler hat gedrückt – der Host lädt seine ROM selbst
                     else:
                         cb = getattr(store, "on_new_run", None)
                         if cb:
@@ -972,6 +1003,7 @@ class Session:
             if not host:
                 raise RuntimeError("Bitte die IP des Hosts angeben.")
             url = f"http://{host}:{self.port}/api/event"
+            self.rom_run = self.seen_run()
             self.ui_url = f"http://{host}:{self.port}/?me={urllib.parse.quote(name)}"
             q = queue.Queue()
 
@@ -983,7 +1015,10 @@ class Session:
                         continue
                     while True:
                         try:
-                            data = json.dumps({"code": code, "name": name, "event": ev}).encode("utf-8")
+                            pl = {"code": code, "name": name, "event": ev}
+                            if getattr(self, "rom_run", None) is not None:
+                                pl["rom_run"] = self.rom_run
+                            data = json.dumps(pl).encode("utf-8")
                             req = urllib.request.Request(url, data, {"Content-Type": "application/json"})
                             resp = json.loads(urllib.request.urlopen(req, timeout=5).read())
                             if resp.get("error"):
@@ -1045,6 +1080,20 @@ class Session:
 
     _RUN_LOCK = threading.Lock()
 
+    def _seen_key(self):
+        return f"{(self.cfg.get('host') or '').strip()}|{self.cfg.get('game')}"
+
+    def seen_run(self):
+        """Zu welchem Host-Run gehört die ROM, die hier zuletzt geladen wurde? (dauerhaft gespeichert)"""
+        return (load_settings().get("host_runs_seen") or {}).get(self._seen_key())
+
+    def set_rom_run(self, rc):
+        """Mitspieler: die geladene ROM gehört jetzt zum Host-Run rc."""
+        self.rom_run = rc
+        c = load_settings()
+        c.setdefault("host_runs_seen", {})[self._seen_key()] = rc
+        save_settings(c)
+
     def _host_run_seen(self, resp):
         rc = resp.get("run_created")
         if resp.get("run_nr"):
@@ -1052,7 +1101,12 @@ class Session:
         if not rc:
             return
         with Session._RUN_LOCK:
-            old, self._host_run = getattr(self, "_host_run", None), rc
+            old = getattr(self, "_host_run", None)
+            if old is None:
+                old = self.seen_run()              # auch wenn der neue Run gestartet wurde, als wir nicht verbunden waren
+                if old is None:
+                    self.set_rom_run(rc)           # erstes Mal bei diesem Host: die geladene ROM gilt
+            self._host_run = rc
         if old and rc != old:
             self.log("Der Host hat einen neuen Run gestartet.")
             if self.watcher and getattr(self, "on_new_run", None):
