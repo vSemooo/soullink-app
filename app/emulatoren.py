@@ -606,26 +606,87 @@ def azahar_save_dir(game, exe=None):
                         "data")
 
 
-def archive_3ds_save(game):
-    """Spielstand beiseitelegen (nach daten/3ds_spielstaende). (True, Ziel) / (True, "") wenn keiner da /
-    (False, Fehler) wenn gesperrt."""
+def _title(game):
+    return sl.GAMEDATAS[game]["title"] if game in sl.GAMEDATAS else game
+
+
+def active_run(game):
+    """Zu welchem Run gehört der Spielstand, der gerade in Azahar liegt? (None = unbekannt)"""
+    return (load().get("aktiver_run") or {}).get(game)
+
+
+def set_active_run(game, nr):
+    with _LOCK:
+        c = load()
+        c.setdefault("aktiver_run", {})[game] = nr
+        save(c)
+
+
+def save_slot(game, nr):
+    return os.path.join(sl.DATA_DIR, "3ds_spielstaende", _title(game), f"Run {nr}")
+
+
+def archive_3ds_save(game, nr=None):
+    """Spielstand beiseitelegen – mit Run-Nummer in dessen eigenen Ordner, sonst mit Datum.
+    (True, Ziel) / (True, "") wenn keiner da / (False, Fehler) wenn gesperrt."""
     src = azahar_save_dir(game)
     if not src or not os.path.isdir(src) or not os.listdir(src):
         return True, ""
-    title = sl.GAMEDATAS[game]["title"] if game in sl.GAMEDATAS else game
-    dst = os.path.join(sl.DATA_DIR, "3ds_spielstaende", f"{title}_{time.strftime('%Y-%m-%d_%H%M%S')}")
+    ts = time.strftime('%Y-%m-%d_%H%M%S')
+    if nr:
+        dst = save_slot(game, nr)
+    else:
+        dst = os.path.join(sl.DATA_DIR, "3ds_spielstaende", f"{_title(game)}_{ts}")
     try:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if os.path.exists(dst):                            # vorige Sicherung dieses Runs als „_vorher“ behalten
+            if os.path.exists(f"{dst}_vorher"):
+                shutil.rmtree(f"{dst}_vorher", ignore_errors=True)
+            shutil.move(dst, f"{dst}_vorher")
         shutil.move(src, dst)
     except OSError as ex:
         return False, str(ex)
-    _log(f"Alter 3DS-Spielstand beiseitegelegt: {dst}")
+    _log(f"3DS-Spielstand gesichert: {dst}")
     return True, dst
 
 
-def swap_rom(game, rom, new_run=False):
+def restore_3ds_save(game, nr):
+    """Gesicherten Spielstand von Run nr nach Azahar zurückkopieren (die Sicherung bleibt liegen)."""
+    slot, dst = save_slot(game, nr), azahar_save_dir(game)
+    if not dst or not os.path.isdir(slot) or not os.listdir(slot):
+        return False
+    if os.path.isdir(dst) and os.listdir(dst):
+        return False                                       # da liegt noch etwas – lieber nichts überschreiben
+    if os.path.isdir(dst):
+        os.rmdir(dst)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copytree(slot, dst)
+    _log(f"3DS-Spielstand von Run {nr} zurückgeholt.")
+    return True
+
+
+def save_needs_change(game, nr, fresh=False):
+    return CON_OF.get(game) == "3ds" and nr is not None and (fresh or active_run(game) != nr)
+
+
+def prepare_3ds_save(game, nr, fresh=False):
+    """Vor dem Laden der ROM von Run nr (Azahar muss angehalten sein): Spielstand des bisherigen Runs in
+    dessen Ordner sichern und den von Run nr zurückholen. fresh = neue ROM für diesen Run → leer starten."""
+    if not save_needs_change(game, nr, fresh):
+        return True, ""
+    act = active_run(game)
+    ok, info = archive_3ds_save(game, act if act and act != nr else None)
+    if not ok:
+        return False, info
+    restored = (not fresh) and nr and restore_3ds_save(game, nr)
+    set_active_run(game, nr)
+    return True, ("Spielstand von Run %s geladen." % nr) if restored else ""
+
+
+def swap_rom(game, rom, new_run=False, run_nr=None):
     """Neue ROM laden – im laufenden Fenster, sonst Emulator neu starten. Gibt (ok, Meldung) zurück.
-    new_run: bei 3DS-Spielen den alten Spielstand vorher beiseitelegen (sonst lädt Azahar ihn wieder)."""
+    3DS: run_nr = zu welchem Run die ROM gehört – der Spielstand wird passend getauscht (alter Run → eigener
+    Ordner, Spielstand des Ziel-Runs zurück). new_run = neue ROM, also ohne alten Spielstand starten."""
     con = CON_OF.get(game)
     if not con:
         return False, "Unbekanntes Spiel."
@@ -634,20 +695,21 @@ def swap_rom(game, rom, new_run=False):
     LAST_ROM[game] = rom
     pids = _emu_pids(con)
     name = EMUS[con]["name"]
-    if new_run and con == "3ds":
+    if con == "3ds" and (save_needs_change(game, run_nr, new_run) or (new_run and run_nr is None)):
         if pids and os.name == "nt":
             try:
                 _win_stop(pids[0], _log)                   # erst das laufende Spiel anhalten (sonst Absturz)
             except Exception as ex:
                 _log(f"Azahar anhalten ging nicht ({ex}).")
-        ok, info = archive_3ds_save(game)
+        prep = (lambda: prepare_3ds_save(game, run_nr, new_run)) if run_nr is not None else (lambda: archive_3ds_save(game))
+        ok, info = prep()
         if not ok:                                         # Datei noch von Azahar geöffnet: schließen, nochmal
             for p in pids:
                 _kill(p)
             time.sleep(1.5)
-            ok, info = archive_3ds_save(game)
+            ok, info = prep()
             if not ok:
-                return False, f"Alter Spielstand ließ sich nicht verschieben: {info}"
+                return False, f"Spielstand ließ sich nicht tauschen: {info}"
             return launch(game, rom, force=True)
     if not pids:
         return launch(game, rom)

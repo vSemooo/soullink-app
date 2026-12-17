@@ -45,6 +45,14 @@ def start_session(cfg):
             # „Neuer Run“ im Tracker: Spiel-Leser anhalten, bis switch_rom die neue ROM geladen hat
             sess.store.on_new_run = lambda: (sl.load_settings().get("launch_emu", True) and sess.watcher
                                             and sess.watcher.hold())
+
+            def _restored():                # alter Run gewählt: seine ROM + seinen Spielstand laden
+                if not sl.load_settings().get("launch_emu", True):
+                    return
+                res = switch_rom(existing_only=True)
+                if res.get("error"):
+                    log(f"Run wechseln: {res['error']}")
+            sess.store.on_run_restore = lambda: threading.Thread(target=_restored, daemon=True).start()
         STATE["error"] = ""
         log("Tracker gestartet.")
         return ""
@@ -174,15 +182,15 @@ def _rom_key(game, mode, run_summary):
     return emulatoren.rom_key(game, mode, nr)
 
 
-def switch_rom(rom="", auto_randomize=False):
-    res = _switch_rom(rom, auto_randomize)
+def switch_rom(rom="", auto_randomize=False, existing_only=False):
+    res = _switch_rom(rom, auto_randomize, existing_only)
     s = STATE["session"]
     if s and s.watcher and not res.get("randomize"):
         s.watcher.release()              # neu verbinden – jetzt mit der neuen ROM
     return res
 
 
-def _switch_rom(rom="", auto_randomize=False):
+def _switch_rom(rom="", auto_randomize=False, existing_only=False):
     """Nach „Neuer Run“: ROM für den neuen Run bestimmen (gemerkt → nächste freie → randomisieren) und im
     laufenden Emulator laden. Ohne freie ROM: {"randomize": True} – oder beim Mitspieler gleich eine erzeugen."""
     import emulatoren
@@ -197,8 +205,14 @@ def _switch_rom(rom="", auto_randomize=False):
     _numbers()
     r = runs.summary(s.store.run.s) if s.store else None
     key = _rom_key(game, mode, r)
+    try:
+        nr = int(key.rsplit("|", 1)[1]) or None
+    except Exception:
+        nr = None
     if not rom:
         ch = rombib.choices(game, key)
+        if existing_only and not ch["current"]:
+            return {"error": f"Für Run {nr or '?'} ist keine ROM gemerkt – im Startfenster eine wählen."}
         rom = ch["current"] or ch["next_free"]
     if not rom and auto_randomize:
         import randomizer
@@ -216,12 +230,13 @@ def _switch_rom(rom="", auto_randomize=False):
             time.sleep(1)
     if not rom:
         return {"randomize": True, "game": game}
+    fresh = not rombib_same(emulatoren.get_rom(key), rom)
     emulatoren.set_rom(key, rom)
-    ok, info = emulatoren.swap_rom(game, rom, new_run=True)
+    ok, info = emulatoren.swap_rom(game, rom, new_run=fresh, run_nr=nr)
     if not ok:
         log(f"Emulator: {info}")
         return {"error": info}
-    log(f"Neuer Run: {os.path.basename(rom)} geladen.")
+    log(f"Run {nr or '?'}: {os.path.basename(rom)} geladen." + (f" {info}" if info else ""))
     return {"ok": True, "rom": rom, "info": info}
 
 
@@ -604,15 +619,21 @@ class Handler(BaseHTTPRequestHandler):
                     fresh_rom = bool(rom and key and not rombib_same(emulatoren.get_rom(key), rom))
                     if rom and key:
                         emulatoren.set_rom(key, rom)
-                    if fresh_rom and emulatoren.CON_OF.get(cfg["game"]) == "3ds":
-                        # neue ROM für diesen Run: alten Azahar-Spielstand beiseitelegen (hängt an der Spiel-ID)
+                    try:
+                        run_nr = int(str(key).rsplit("|", 1)[1]) or None
+                    except Exception:
+                        run_nr = None
+                    if rom and emulatoren.save_needs_change(cfg["game"], run_nr, fresh_rom):
+                        # 3DS: Spielstand hängt an der Spiel-ID → zum Run passenden Spielstand hinlegen
                         if emulatoren._emu_pids("3ds"):
                             for pid in emulatoren._emu_pids("3ds"):
                                 emulatoren._kill(pid)
                             time.sleep(1.5)
-                        ok_a, where = emulatoren.archive_3ds_save(cfg["game"])
+                        ok_a, where = emulatoren.prepare_3ds_save(cfg["game"], run_nr, fresh_rom)
                         if not ok_a:
-                            log(f"Alter 3DS-Spielstand ließ sich nicht verschieben: {where}")
+                            log(f"3DS-Spielstand ließ sich nicht tauschen: {where}")
+                        elif where:
+                            log(where)
                     ok, info = emulatoren.launch(cfg["game"], rom, force=fresh_rom)
                     if not ok:
                         log(f"Emulator: {info}")

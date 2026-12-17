@@ -811,7 +811,13 @@ def make_handler(store, code, run_ctx=None):
                             cb()                  # Spiel-Leser anhalten, bis die neue ROM läuft
                         runs.new_run(run_ctx[0], run_ctx[1], store)
                     else:
+                        cb = getattr(store, "on_new_run", None)
+                        if cb:
+                            cb()                  # Spiel-Leser anhalten, bis ROM + Spielstand des Runs geladen sind
                         runs.restore(run_ctx[0], run_ctx[1], str(body.get("file", "")), store)
+                        cb2 = getattr(store, "on_run_restore", None)
+                        if cb2:
+                            cb2()
                 except Exception as e:
                     return self._json({"error": f"Ging nicht: {e}"})
                 self._json({"ok": True})
