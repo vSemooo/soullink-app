@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SoulLink">
+<meta name="theme-color" content="#11141e">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<title>SoulLink</title>
+<style>body{margin:0;background:#0b0d14;color:#8a93ad;font:15px system-ui,-apple-system,sans-serif;display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px;box-sizing:border-box}</style>
+</head>
+<body>
+<div id="msg">Lädt den Run …</div>
+<script>
+// SoulLink – Handy-Ansicht. Liest den Run aus einem geheimen GitHub-Gist (Link aus dem Tracker: Run → Handy-Ansicht)
+// und zeigt ihn mit der echten Tracker-Oberfläche an (nur ansehen, nichts ändern).
+(async () => {
+  const UI = 'https://raw.githubusercontent.com/vSemooo/soullink-app/main/app/ui.html';
+  const FILE = 'soullink.json';
+  const msg = t => { const m = document.getElementById('msg'); if (m) m.textContent = t; };
+  let gid = (location.hash || '').slice(1).trim();
+  try { if (gid) localStorage.setItem('sl_gist', gid); else gid = localStorage.getItem('sl_gist') || ''; } catch (e) {}
+  if (!/^[0-9a-f]{20,40}$/i.test(gid)) { msg('Kein Run-Link. Öffne den Link aus dem Tracker (Seite „Run“ → Handy-Ansicht).'); return; }
+  if (!location.hash) history.replaceState(null, '', '#' + gid);
+  const real = window.fetch.bind(window);
+  let P = null, etag = '', owner = '', limited = 0;
+  async function pull() {
+    try {
+      let txt = null;
+      if (Date.now() > limited) {
+        const r = await real('https://api.github.com/gists/' + gid, { cache: 'no-store', headers: etag ? { 'If-None-Match': etag } : {} });
+        if (r.status === 304) return;
+        if (r.status === 403 || r.status === 429) limited = Date.now() + 10 * 60 * 1000;
+        else if (r.ok) {
+          etag = r.headers.get('ETag') || '';
+          const j = await r.json(); owner = (j.owner && j.owner.login) || owner;
+          const f = j.files && j.files[FILE]; if (!f) throw new Error('Datei fehlt');
+          txt = f.truncated ? await (await real(f.raw_url, { cache: 'no-store' })).text() : f.content;
+        } else if (r.status === 404) { msg('Diesen Run gibt es nicht (mehr). Link im Tracker neu kopieren.'); return; }
+      }
+      if (txt == null && owner) txt = await (await real(`https://gist.githubusercontent.com/${owner}/${gid}/raw/${FILE}?t=${Date.now()}`, { cache: 'no-store' })).text();
+      if (txt == null) return;
+      const p = JSON.parse(txt);
+      if (!P || p.t >= P.t) { P = p; window.SL_T = p.t; }
+    } catch (e) { console.warn('SoulLink: Laden fehlgeschlagen', e); }
+  }
+  await pull();
+  if (!P) { msg('Der Run konnte nicht geladen werden. Internet da? Später nochmal versuchen.'); return; }
+  setInterval(pull, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
+  const J = o => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } });
+  window.SL_VIEW = 1;
+  window.fetch = async (u, opt) => {
+    u = String(u);
+    if (u.includes('/api/state')) return J(P.state);
+    if (u.includes('/api/runs')) return J(P.runs);
+    if (u.includes('/api/gamedata')) return J(P.gamedata);
+    if (/^https?:/.test(u) && !/localhost|127\.0\.0\.1/.test(u)) return real(u, opt);
+    return J({});
+  };
+  let ui;
+  try { ui = await (await real(UI, { cache: 'no-store' })).text(); } catch (e) { msg('Die Ansicht konnte nicht geladen werden.'); return; }
+  const head = document.head.innerHTML.replace(/<title>[\s\S]*?<\/title>/, '').replace(/<style>[\s\S]*?<\/style>/, '');
+  ui = ui.replace('<meta name="viewport" content="width=device-width,initial-scale=1">', '').replace('<title>SoulLink Tracker</title>', '<title>SoulLink</title>' + head);
+  document.open(); document.write(ui); document.close();
+})();
+</script>
+</body>
+</html>

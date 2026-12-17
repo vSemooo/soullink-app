@@ -13,7 +13,7 @@ import threading
 import time
 import urllib.request
 
-VIEW_URL = "https://vsemooo.github.io/soullink-view/"
+VIEW_URL = "https://vsemooo.github.io/soullink-app/"
 FILE = "soullink.json"
 SLOW = 30          # Sekunden zwischen normalen Uploads
 FAST = 3           # Mindestabstand auch bei wichtigen Ereignissen
