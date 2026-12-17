@@ -625,7 +625,7 @@ function fmtT(t){if(!t)return'–';const d=new Date(t*1000);return d.toLocaleDat
 function runLine(r){return `${esc(r.solo?'Nuzlocke':'Soul Link')} · Pokémon ${esc(r.game)} · ${esc(r.players.join(' & ')||'noch kein Spieler')} · ${r.paare} ${r.solo?'gefangen':'Paare'} · ${r.tote} Tote${r.gameover?' · Game Over':''}`}
 function renderRun(){const R=RUNS;
   let h=`<h2 class="sec"><span>Aktueller Run</span></h2><div class="card">${R.current?`<div style="font-size:16px;font-weight:700">Run ${R.current.nr||'?'}</div><div class="sub" style="margin-top:4px">${runLine(R.current)} · angelegt ${fmtT(R.current.created)}</div>`:'<span class="sub">Lädt …</span>'}
-    ${VIEW?'':R.manage?'<div style="margin-top:12px"><button class="btn pri" data-dlg="newrun">Neuen Run starten</button></div>':'<div class="sub" style="margin-top:10px">Runs wechseln kann nur der Host.</div>'}</div>`;
+    ${VIEW?'':R.manage?'<div style="margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center"><button class="btn pri" data-dlg="newrun">Neuen Run starten</button><label class="check" style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="delgo"'+(R.del_gameover?' checked':'')+'> Game-Over-Runs beim nächsten „Neuer Run“ in den Papierkorb (Tracker-Daten, ROM, 3DS-Spielstand)</label></div>':'<div class="sub" style="margin-top:10px">Runs wechseln kann nur der Host.</div>'}</div>`;
   if(!VIEW&&R.manage){if(!ONL&&!ONL_LOADING){ONL_LOADING=true;loadOnl()}
     const o=ONL||{};const ago=o.last?Math.round((Date.now()/1000-o.last)/60):null;
     h+=`<h2 class="sec"><span>Handy-Ansicht · Run online teilen</span></h2><div class="card form"><span class="sub">Lädt den aktuellen Stand in ein geheimes GitHub-Gist. Über den Link siehst du den Run am Handy – auch unterwegs und wenn dieser PC aus ist (dann den letzten Stand). Nur anschauen, nichts ändern. Token einmal <a href="https://github.com/settings/tokens/new?scopes=gist&description=SoulLink%20Handy-Ansicht" target="_blank" rel="noopener" style="color:var(--ink)">hier bei GitHub erstellen</a> (Ablauf z. B. „No expiration“, nur Haken bei „gist“) und unten einfügen.</span>
@@ -656,7 +656,8 @@ if(!VIEW)setInterval(()=>{if(page==='run'&&RUNS.manage)loadOnl()},15000);
 document.addEventListener('click',e=>{const id=e.target.id;
   if(id==='onl_save'){const v=$('onl_tok').value.trim();postOnl({token:v})}
   else if(id==='onl_copy'&&ONL&&ONL.url){navigator.clipboard&&navigator.clipboard.writeText(ONL.url);ONL_MSG='Link kopiert.';render()}});
-document.addEventListener('change',e=>{if(e.target.id==='onl_en')postOnl({enabled:e.target.checked})});
+document.addEventListener('change',e=>{if(e.target.id==='onl_en')postOnl({enabled:e.target.checked});
+  if(e.target.id==='delgo')fetch('/api/run_opts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:store.get('sl_code',''),del_gameover:e.target.checked})}).then(()=>{LAST_RU='';loadRuns()})});
 // Update-Hinweis: fragt das eigene Startfenster (nur in der installierten App vorhanden)
 async function checkUpd(){try{const j=await (await fetch(BACK+'/api/update',{cache:'no-store'})).json();UPD=j.update?j:null;
     const lg=document.querySelector('.top .logo');if(lg&&j.installed&&!lg.querySelector('.ver'))lg.insertAdjacentHTML('beforeend',`<span class="ver">${String(j.installed).replace(/[<>&]/g,'')}</span>`)}catch(e){UPD=null}showUpd()}

@@ -263,8 +263,12 @@ def _to_trash(paths):
         if r != 0:
             raise OSError(f"Papierkorb-Fehler {r}")
         return
+    import shutil
     for p in paths:
-        os.remove(p)
+        if os.path.isdir(p):
+            shutil.rmtree(p)
+        else:
+            os.remove(p)
 
 
 def delete_rom(path, current_key=None):

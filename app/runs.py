@@ -251,7 +251,7 @@ def _archive(app_dir, cfg, state=None):
     json.dump(state, open(dst, "w", encoding="utf-8"), ensure_ascii=False)
     if os.path.exists(src):
         os.remove(src)
-    return fn
+    return os.path.basename(dst)
 
 
 def new_run(app_dir, cfg, store=None):

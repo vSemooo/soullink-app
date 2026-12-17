@@ -53,6 +53,7 @@ def start_session(cfg):
                 if res.get("error"):
                     log(f"Run wechseln: {res['error']}")
             sess.store.on_run_restore = lambda: threading.Thread(target=_restored, daemon=True).start()
+            sess.store.on_archived = note_purge
         STATE["error"] = ""
         log("Tracker gestartet.")
         return ""
@@ -182,8 +183,57 @@ def _rom_key(game, mode, run_summary):
     return emulatoren.rom_key(game, mode, nr)
 
 
+PURGE = []          # Game-Over-Runs, die nach dem Laden der neuen ROM in den Papierkorb sollen
+
+
+def note_purge(old_state, fn):
+    """Einstellung „Game-Over-Runs löschen“: den eben archivierten Run vormerken."""
+    if not sl.load_settings().get("del_gameover") or not fn or not old_state or not old_state.get("gameover"):
+        return
+    PURGE.append({"file": fn, "nr": old_state.get("nr"), "game": old_state.get("game"),
+                  "mode": "solo" if old_state.get("solo") else "host"})
+
+
+def purge_pending():
+    import emulatoren
+    import rombib
+    while PURGE:
+        q = PURGE.pop(0)
+        gone = []
+        try:
+            for d in runs._archive_dirs(sl.DATA_DIR, q["game"]):
+                p = os.path.join(d, os.path.basename(q["file"]))
+                if os.path.isfile(p):
+                    rombib._to_trash([p])
+                    gone.append("Tracker-Daten")
+            if q.get("nr") and q.get("game"):
+                key = emulatoren.rom_key(q["game"], q["mode"], q["nr"])
+                rom = emulatoren.get_rom(key)
+                others = [k for k, v in (emulatoren.load().get("roms") or {}).items()
+                          if k != key and rombib_same(v, rom)]
+                if rom and not others:
+                    err = rombib.delete_rom(rom)
+                    if err:
+                        log(f"ROM von Run {q['nr']} nicht gelöscht: {err}")
+                    else:
+                        gone.append(os.path.basename(rom))
+                if emulatoren.CON_OF.get(q["game"]) == "3ds":
+                    slot = emulatoren.save_slot(q["game"], q["nr"])
+                    for d in (slot, slot + "_vorher"):
+                        if os.path.isdir(d):
+                            rombib._to_trash([d])
+                            if "3DS-Spielstand" not in gone:
+                                gone.append("3DS-Spielstand")
+            if gone:
+                log(f"Game-Over-Run {q.get('nr') or '?'} in den Papierkorb: {', '.join(gone)}.")
+        except Exception as e:
+            log(f"Game-Over-Run {q.get('nr') or '?'} löschen ging nicht: {e}")
+
+
 def switch_rom(rom="", auto_randomize=False, existing_only=False):
     res = _switch_rom(rom, auto_randomize, existing_only)
+    if not res.get("randomize"):
+        threading.Thread(target=lambda: (time.sleep(3), purge_pending()), daemon=True).start()
     s = STATE["session"]
     if s and s.watcher and not res.get("randomize"):
         s.watcher.release()              # neu verbinden – jetzt mit der neuen ROM
@@ -640,6 +690,8 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     info = f"Emulator konnte nicht gestartet werden: {e}"
                     log(info)
+            if PURGE:
+                threading.Thread(target=lambda: (time.sleep(5), purge_pending()), daemon=True).start()
             return self._json({"ok": True, "info": info})
         if self.path in ("/api/new_run", "/api/restore_run"):
             s = STATE["session"]
@@ -657,7 +709,13 @@ class Handler(BaseHTTPRequestHandler):
                     cfg["game"] = body["game"]
             try:
                 if self.path == "/api/new_run":
+                    if store is not None:
+                        with store.lock:
+                            old_state = store.run.s
+                    else:
+                        old_state = runs.load(runs.run_path(sl.DATA_DIR, cfg))
                     fn = runs.new_run(sl.DATA_DIR, cfg, store)
+                    note_purge(old_state, fn)
                     log("Neuer Run gestartet." + (f" Alter Run archiviert als {fn}." if fn else ""))
                 else:
                     fn = runs.restore(sl.DATA_DIR, cfg, str(body.get("file", "")), store)

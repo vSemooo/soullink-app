@@ -765,6 +765,7 @@ def make_handler(store, code, run_ctx=None):
                         runs.ensure_numbers(run_ctx[0], store.run.s)
                         out["current"] = runs.summary(store.run.s)
                     out["archived"] = runs.list_archived(run_ctx[0], run_ctx[1].get("game"))
+                out["del_gameover"] = bool(load_settings().get("del_gameover"))
                 self._json(out)
             elif self.path == "/api/gamedata":
                 self._json(gamedata_of(store))
@@ -790,6 +791,14 @@ def make_handler(store, code, run_ctx=None):
                 if isinstance(res, dict):
                     res = dict(res, run_created=store.run.s.get("created"), run_nr=store.run.s.get("nr"))
                 self._json(res)
+            elif self.path == "/api/run_opts":
+                if not self._local():
+                    return self._json({"error": "nur auf dem PC des Hosts"}, 403)
+                c = load_settings()
+                if "del_gameover" in body:
+                    c["del_gameover"] = bool(body["del_gameover"])
+                save_settings(c)
+                self._json({"ok": True, "del_gameover": bool(c.get("del_gameover"))})
             elif self.path == "/api/join_no":
                 if not self._local():
                     return self._json({"error": "nur auf dem PC des Hosts"}, 403)
@@ -853,7 +862,12 @@ def make_handler(store, code, run_ctx=None):
                         cb = getattr(store, "on_new_run", None)
                         if cb:
                             cb()                  # Spiel-Leser anhalten, bis die neue ROM läuft
-                        runs.new_run(run_ctx[0], run_ctx[1], store)
+                        with store.lock:
+                            old_state = store.run.s
+                        fn = runs.new_run(run_ctx[0], run_ctx[1], store)
+                        ca = getattr(store, "on_archived", None)
+                        if ca:
+                            ca(old_state, fn)
                     else:
                         cb = getattr(store, "on_new_run", None)
                         if cb:
