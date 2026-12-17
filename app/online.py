@@ -1,5 +1,6 @@
 """Run online teilen: der Host lädt den aktuellen Stand in ein geheimes GitHub-Gist,
-die Handy-Seite (vsemooo.github.io/soullink-view) liest ihn von dort.
+die Handy-Seite (vsemooo.github.io/soullink-app) liest ihn von dort. Alte Runs liegen als
+run_….json daneben, damit man auf dem Handy zwischen den Runs wählen kann.
 
 - Standardmäßig aus. Einstellungen in daten/online.json (Token bleibt nur auf diesem PC).
 - Wichtige Ereignisse (Fang, Tod, Gebiet entschieden, Orden, neuer Run) sofort,
@@ -92,12 +93,22 @@ def _important(state, runs):
     return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def start(data_dir, build, stop_ev, log=print):
-    """build() -> (state, runs_summary, gamedata). Läuft als Hintergrund-Thread, solange der Tracker läuft."""
+def gist_name(path):
+    """Dateiname eines alten Runs im Gist (eindeutig, ohne den PC-Pfad zu verraten)."""
+    return "run_" + hashlib.sha1(os.path.abspath(path).encode("utf-8")).hexdigest()[:12] + ".json"
+
+
+def start(data_dir, build, stop_ev, log=print, archived=None, arch_payload=None):
+    """build() -> (state, runs_summary, gamedata); archived() -> [(Zusammenfassung, Pfad)] der alten Runs.
+    Läuft als Hintergrund-Thread, solange der Tracker läuft. Alte Runs liegen als eigene Dateien im Gist
+    und werden nur hochgeladen, wenn sie sich geändert haben (neu archiviert, zurückgeholt, gelöscht)."""
     def loop():
         last_full = last_imp = None
         last_t = 0.0
         warned = ""
+        sent = {}           # Gist-Dateiname -> Änderungszeit der hochgeladenen alten Runs
+        arch_t = 0.0
+        arch = []
         while not stop_ev.wait(2):
             d = load(data_dir)
             if not d.get("enabled") or not d.get("token"):
@@ -106,15 +117,42 @@ def start(data_dir, build, stop_ev, log=print):
                 state, runs, gd = build()
             except Exception:
                 continue
-            imp = _important(state, runs)
-            full = hashlib.sha1(json.dumps(state, sort_keys=True, default=str).encode()).hexdigest()
             now = time.time()
-            due = (imp != last_imp and now - last_t >= FAST) or (full != last_full and now - last_t >= SLOW)
+            if archived and arch_payload and now - arch_t >= 10:          # alte Runs selten nachsehen, die ändern sich kaum
+                arch_t = now
+                try:
+                    arch = archived()
+                except Exception:
+                    pass
+            files_now = {}
+            for summ, path in arch:
+                try:
+                    files_now[gist_name(path)] = (summ, path, os.path.getmtime(path))
+                except OSError:
+                    pass
+            arch_changed = {n: v for n, v in files_now.items() if sent.get(n) != v[2]}
+            gone = [n for n in sent if n not in files_now]
+            imp = _important(state, runs) + str(sorted(files_now))
+            full = hashlib.sha1(json.dumps(state, sort_keys=True, default=str).encode()).hexdigest()
+            due = (imp != last_imp and now - last_t >= FAST) or (full != last_full and now - last_t >= SLOW) or \
+                ((arch_changed or gone) and now - last_t >= FAST)
             if not due:
                 continue
-            payload = {"v": 1, "t": int(now), "state": state, "runs": {"manage": False, "archived": [], "current": runs},
+            lst = [{**v[0], "gf": n} for n, v in files_now.items()]
+            lst.sort(key=lambda r: (r.get("nr") or 0, r.get("created") or 0), reverse=True)
+            payload = {"v": 2, "t": int(now), "state": state, "runs": {"manage": False, "archived": lst, "current": runs},
                        "gamedata": gd}
-            body = {"files": {FILE: {"content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}}}
+            files = {FILE: {"content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}}
+            for n, (summ, path, mt) in arch_changed.items():
+                try:
+                    files[n] = {"content": json.dumps({"t": int(mt), **arch_payload(path)},
+                                                      ensure_ascii=False, separators=(",", ":"))}
+                except Exception:
+                    pass
+            for n in gone:
+                if d.get("gist"):
+                    files[n] = None                    # im Gist löschen
+            body = {"files": files}
             try:
                 with _lock:
                     if d.get("gist"):
@@ -127,6 +165,11 @@ def start(data_dir, build, stop_ev, log=print):
                         save(data_dir, d)
                         log(f"Online-Ansicht angelegt: {VIEW_URL}#{d['gist']}")
                 last_full, last_imp, last_t = full, imp, now
+                for n in arch_changed:
+                    if n in files:
+                        sent[n] = arch_changed[n][2]
+                for n in gone:
+                    sent.pop(n, None)
                 STATUS.update(last=int(now), error="", uploads=STATUS["uploads"] + 1)
                 warned = ""
             except Exception as e:
@@ -136,6 +179,7 @@ def start(data_dir, build, stop_ev, log=print):
                     d = load(data_dir)
                     d["gist"] = ""
                     save(data_dir, d)
+                    sent.clear()
                 elif getattr(e, "code", None) == 401:
                     msg = "GitHub-Token ungültig oder abgelaufen."
                 STATUS["error"] = msg

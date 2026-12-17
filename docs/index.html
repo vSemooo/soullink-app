@@ -27,7 +27,9 @@
   if (!/^[0-9a-f]{20,40}$/i.test(gid)) { msg('Kein Run-Link. Öffne den Link aus dem Tracker (Seite „Run“ → Handy-Ansicht).'); return; }
   if (!location.hash) history.replaceState(null, '', '#' + gid);
   const real = window.fetch.bind(window);
-  let P = null, etag = '', owner = '', limited = 0;
+  let P = null, etag = '', owner = '', limited = 0, GF = {};
+  let SEL = '', A = null;                       // ausgewählter alter Run (Gist-Dateiname) und seine Daten
+  try { SEL = localStorage.getItem('sl_sel_' + gid) || ''; } catch (e) {}
   async function pull() {
     try {
       let txt = null;
@@ -37,7 +39,7 @@
         if (r.status === 403 || r.status === 429) limited = Date.now() + 10 * 60 * 1000;
         else if (r.ok) {
           etag = r.headers.get('ETag') || '';
-          const j = await r.json(); owner = (j.owner && j.owner.login) || owner;
+          const j = await r.json(); owner = (j.owner && j.owner.login) || owner; GF = j.files || {};
           const f = j.files && j.files[FILE]; if (!f) throw new Error('Datei fehlt');
           txt = f.truncated ? await (await real(f.raw_url, { cache: 'no-store' })).text() : f.content;
         } else if (r.status === 404) { msg('Diesen Run gibt es nicht (mehr). Link im Tracker neu kopieren.'); return; }
@@ -45,20 +47,40 @@
       if (txt == null && owner) txt = await (await real(`https://gist.githubusercontent.com/${owner}/${gid}/raw/${FILE}?t=${Date.now()}`, { cache: 'no-store' })).text();
       if (txt == null) return;
       const p = JSON.parse(txt);
-      if (!P || p.t >= P.t) { P = p; window.SL_T = p.t; }
+      if (!P || p.t >= P.t) { P = p; if (!SEL) window.SL_T = p.t; }
+      if (SEL && !arch().some(r => r.gf === SEL)) await pick('');   // alter Run wurde zurückgeholt oder gelöscht
     } catch (e) { console.warn('SoulLink: Laden fehlgeschlagen', e); }
   }
+  const arch = () => (P && P.runs && P.runs.archived) || [];
+  async function getFile(name) {
+    const f = GF[name];
+    if (f && f.content && !f.truncated) return f.content;
+    if (f && f.raw_url) return (await real(f.raw_url, { cache: 'no-store' })).text();
+    if (owner) return (await real(`https://gist.githubusercontent.com/${owner}/${gid}/raw/${name}?t=${Date.now()}`, { cache: 'no-store' })).text();
+    throw new Error('Datei nicht erreichbar');
+  }
+  async function pick(name) {
+    const r = arch().find(x => x.gf === name);
+    if (name && r) {
+      try { A = JSON.parse(await getFile(name)); SEL = name; window.SL_SELNR = r.nr; window.SL_T = A.t || r.last || 0; }
+      catch (e) { console.warn('SoulLink: alter Run nicht ladbar', e); return; }
+    } else { SEL = ''; A = null; window.SL_T = P ? P.t : 0; }
+    window.SL_SEL = SEL;
+    try { localStorage.setItem('sl_sel_' + gid, SEL); } catch (e) {}
+  }
+  window.SL_PICK = pick;
   await pull();
   if (!P) { msg('Der Run konnte nicht geladen werden. Internet da? Später nochmal versuchen.'); return; }
+  if (SEL) await pick(SEL);
   setInterval(pull, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
   const J = o => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } });
   window.SL_VIEW = 1;
   window.fetch = async (u, opt) => {
     u = String(u);
-    if (u.includes('/api/state')) return J(P.state);
+    if (u.includes('/api/state')) return J(SEL && A ? A.state : P.state);
     if (u.includes('/api/runs')) return J(P.runs);
-    if (u.includes('/api/gamedata')) return J(P.gamedata);
+    if (u.includes('/api/gamedata')) return J(SEL && A ? A.gamedata : P.gamedata);
     if (/^https?:/.test(u) && !/localhost|127\.0\.0\.1/.test(u)) return real(u, opt);
     return J({});
   };

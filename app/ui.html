@@ -217,6 +217,7 @@ table.stats tr.sum td{color:var(--mute)}
 .view .top{flex-wrap:wrap;height:auto!important;padding:10px 14px!important;row-gap:6px}
 .view .top .logo{flex:1 1 100%;font-size:17px}
 .view #runchip{white-space:normal}.view .top [data-dlg=rules]{margin-left:auto}
+.view .vsel a{color:var(--ink)}.view .vsel{color:var(--warn,#e0b44c);font-weight:600}.vcur{background:rgba(255,255,255,.04);border-radius:8px}.vtag{font-size:11px;padding:1px 7px;border-radius:9px;background:rgba(120,170,255,.18);color:var(--ink);margin-left:6px}
 .view #viewchip{flex:1 1 100%;background:none;padding:0;color:var(--mute);font-size:11.5px;order:9}
 .view nav .cnt{display:none!important}
 .view main select,.view main input[type=search],.view main input[type=text],.view main input[type=password],.view [data-act],.view [data-pr],.view [data-startch],.view [data-tutdone],.view [data-dead],.view [data-run],.view [data-runfile],.view [data-reroll],.view [data-promote],.view [data-fill],.view [data-clear],.view [data-dump],.view [data-move],.view [data-copy],.view .here{display:none!important}
@@ -324,8 +325,8 @@ function renderNav(){const c=S.counts||{};const cnt={gebiete:S.areas.length||'',
   $('nav').innerHTML=PAGES.map(([k,l,ic])=>`<button class="${page===k?'on':''}" data-page="${k}" title="${l}"><i>${ic}</i><span>${l}</span>${cnt[k]?`<span class="cnt">${cnt[k]}</span>`:''}</button>`).join('')+
     `<div class="foot">${esc(S.solo?'Nuzlocke':'Soul Link')} · ${esc(G.title?'Pokémon '+G.title:'')}<br>Version 2</div>`}
 function renderTop(){
-  if(VIEW){const c=$('viewchip');c.hidden=false;const m=Math.max(0,Math.round((Date.now()/1000-(window.SL_T||0))/60));c.innerHTML=`<span class="dot ${m<3?'on':'mid'}"></span>Stand ${m<1?'gerade eben':m<60?'vor '+m+' Min.':m<1440?'vor '+Math.round(m/60)+' Std.':'vom '+new Date(window.SL_T*1000).toLocaleDateString('de-DE')}`}
-  const cur=RUNS.current;$('runchip').innerHTML=`<b>${cur&&cur.nr?'Run '+cur.nr:'Run'}</b> · Pokémon ${esc(G.title||'?')} · ${GEN6.includes(G.game)?'3DS':GBA.includes(G.game)?'GBA':'DS'}`;
+  if(VIEW){const c=$('viewchip');c.hidden=false;const m=Math.max(0,Math.round((Date.now()/1000-(window.SL_T||0))/60));c.innerHTML=(window.SL_SEL?`<span class="vsel">Alter Run ${esc(String(window.SL_SELNR||'?'))} · <a data-vpick="" href="#">zum aktuellen</a></span> · `:'')+`<span class="dot ${m<3?'on':'mid'}"></span>Stand ${m<1?'gerade eben':m<60?'vor '+m+' Min.':m<1440?'vor '+Math.round(m/60)+' Std.':'vom '+new Date(window.SL_T*1000).toLocaleDateString('de-DE')}`}
+  const cur=(VIEW&&window.SL_SEL&&(RUNS.archived||[]).find(r=>r.gf===window.SL_SEL))||RUNS.current;$('runchip').innerHTML=`<b>${cur&&cur.nr?'Run '+cur.nr:'Run'}</b> · Pokémon ${esc(G.title||'?')} · ${GEN6.includes(G.game)?'3DS':GBA.includes(G.game)?'GBA':'DS'}`;
   const emu=GEN6.includes(G.game)?'Azahar':GBA.includes(G.game)?'mGBA':'melonDS';
   const anyOn=SLOTS().some(k=>online(S.players[k]));
   const pl=SLOTS().map(k=>S.players[k]).filter(Boolean);
@@ -623,7 +624,15 @@ function renderDetails(){const ks=SLOTS().filter(k=>S.players[k]);
 /* ---------- Run ---------- */
 function fmtT(t){if(!t)return'–';const d=new Date(t*1000);return d.toLocaleDateString('de-DE')+' '+d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}
 function runLine(r){return `${esc(r.solo?'Nuzlocke':'Soul Link')} · Pokémon ${esc(r.game)} · ${esc(r.players.join(' & ')||'noch kein Spieler')} · ${r.paare} ${r.solo?'gefangen':'Paare'} · ${r.tote} Tote${r.gameover?' · Game Over':''}`}
+function renderRunView(R){const sel=window.SL_SEL||'',A=R.archived||[];
+  const line=(r,on,gf,lbl)=>`<div class="runline${on?' vcur':''}"><span><b>Run ${r.nr||'?'}</b>${on?' <span class="vtag">wird angezeigt</span>':''}<br><span class="sub">${runLine(r)} · ${fmtT(r.created)}</span></span>${on?'':`<button class="btn" data-vpick="${esc(gf)}">${lbl}</button>`}</div>`;
+  let h=`<h2 class="sec"><span>Aktueller Run</span></h2><div class="card">${R.current?line(R.current,!sel,'','Ansehen'):'<span class="sub">Lädt …</span>'}</div>`;
+  h+=`<h2 class="sec"><span>Alte Runs</span><span>${A.length}</span></h2>`;
+  h+=A.length?`<div class="card">${A.map(r=>line(r,sel===r.gf,r.gf,'Ansehen')).join('')}</div>`:'<div class="empty">Noch keine alten Runs.</div>';
+  h+='<div class="sub" style="margin-top:10px">Alte Runs zeigen den Stand, als sie beendet oder gewechselt wurden.</div>';
+  $('main').innerHTML=h}
 function renderRun(){const R=RUNS;
+  if(VIEW)return renderRunView(R);
   let h=`<h2 class="sec"><span>Aktueller Run</span></h2><div class="card">${R.current?`<div style="font-size:16px;font-weight:700">Run ${R.current.nr||'?'}</div><div class="sub" style="margin-top:4px">${runLine(R.current)} · angelegt ${fmtT(R.current.created)}</div>`:'<span class="sub">Lädt …</span>'}
     ${VIEW?'':R.manage?'<div style="margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center"><button class="btn pri" data-dlg="newrun">Neuen Run starten</button><label class="check" style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="delgo"'+(R.del_gameover?' checked':'')+'> Game-Over-Runs beim nächsten „Neuer Run“ in den Papierkorb (Tracker-Daten, ROM, 3DS-Spielstand)</label></div>':'<div class="sub" style="margin-top:10px">Runs wechseln kann nur der Host.</div>'}</div>`;
   if(!VIEW&&R.manage){if(!ONL&&!ONL_LOADING){ONL_LOADING=true;loadOnl()}
@@ -723,6 +732,7 @@ async function runPost(path,body){runMsg='';
   document.querySelectorAll('.modal').forEach(m=>m.hidden=true);openRow=null;LAST_ST='';LAST_RU='';await loadG();await load();await loadRuns()}
 
 document.addEventListener('click',ev=>{
+  const vp=VIEW&&ev.target.closest('[data-vpick]');if(vp){ev.preventDefault();if(window.SL_PICK)window.SL_PICK(vp.dataset.vpick).then(async()=>{LAST_ST='';LAST_RU='';openRow=null;await loadG();await load();await loadRuns();renderTop()});return}
   if(VIEW&&ev.target.closest('[data-act],[data-pr],[data-startch],[data-tutdone],[data-dead],[data-run],[data-runfile],[data-reroll],[data-promote],[data-fill],[data-clear],[data-dump],[data-move],[data-copy],[data-badge],[data-ovr],[data-res],[data-sp],[data-dlg=newrun]'))return;
   const d=ev.target.closest('[data-dlg]');if(d){document.querySelectorAll('.modal').forEach(m=>m.hidden=true);if(d.dataset.dlg)$('dlg_'+d.dataset.dlg).hidden=false;return}
   if(ev.target.classList.contains('modal')){ev.target.hidden=true;return}

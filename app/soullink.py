@@ -716,6 +716,33 @@ def gamedata_of(store):
     return out
 
 
+def archived_list():
+    """Alte Runs für die Handy-Ansicht: [(Zusammenfassung mit file, Pfad)] aller Spiele."""
+    out = []
+    for d in _runs._archive_dirs(DATA_DIR):
+        for fn in os.listdir(d):
+            if fn.endswith(".json"):
+                path = os.path.join(d, fn)
+                st = _runs.load(path)
+                if st:
+                    out.append(({"file": fn, **_runs.summary(st)}, path))
+    out.sort(key=lambda x: (x[0].get("nr") or 0, x[0].get("created") or 0), reverse=True)
+    return out
+
+
+def archived_payload(path):
+    """Einen alten Run so aufbereiten, wie ihn die Handy-Ansicht braucht (Ansicht + Spieldaten)."""
+    import copy
+    st = _runs.load(path)
+    run = rules.Run(copy.deepcopy(st), GAMEDATAS.get(st.get("game"), GAMEDATA))
+    g = run.g
+    gd = {k: g[k] for k in ("game", "title", "species", "locations", "type_names", "natures",
+                            "abilities", "items", "moves")}
+    gd["egg_givers"] = g.get("egg_givers") or {}
+    gd["enc_locations"] = g.get("enc_locations") or []
+    return {"state": rules.view(run), "gamedata": gd}
+
+
 def make_handler(store, code, run_ctx=None):
     ui = open(os.path.join(HERE, "ui.html"), "rb").read()
 
@@ -929,7 +956,7 @@ class Session:
                         runs.ensure_numbers(DATA_DIR, store.run.s)
                         cur = runs.summary(store.run.s)
                     return store.view(), cur, gamedata_of(store)
-                online.start(DATA_DIR, _build, self.stop_ev, self.log)
+                online.start(DATA_DIR, _build, self.stop_ev, self.log, archived_list, archived_payload)
             except Exception as e:
                 self.log(f"Online teilen nicht verfügbar ({e}).")
             self.ui_url = f"http://localhost:{self.port}/?me={urllib.parse.quote(name)}"
