@@ -539,6 +539,8 @@ class RunStore:
             state["host"] = host
         self.run = rules.Run(state, GAMEDATAS.get(state.get("game"), GAMEDATA))
         self.wrong = {}          # Mitspieler mit anderem Spiel: name -> (spiel, zeit)
+        self.join_req = {}       # fremder Spieler will in einen vollen Run: name.lower() -> {name, t, run}
+        self.join_no = {}        # abgelehnt: name.lower() -> zeit
 
     def replace_state(self, state):
         """Anderen Run übernehmen (neuer Run oder wiederhergestellter) – auch während der Tracker läuft."""
@@ -575,6 +577,8 @@ class RunStore:
             if w and time.time() - w[1] < 20 and ev.get("kind") != "status":
                 return {"ignored": "anderes Spiel", "game": self.run.s.get("game")}   # nichts in den falschen Run
             r = self.run.apply(name, ev)
+            if isinstance(r, dict) and r.get("error") == "Run hat schon zwei Spieler":
+                self._join_request(name)
             if isinstance(r, dict):
                 r = dict(r, game=self.run.s.get("game"))
                 req = self.dump_pending.pop(name.lower(), None) if getattr(self, "dump_pending", None) else None
@@ -631,9 +635,41 @@ class RunStore:
             self.save()
             return r
 
+    def _join_request(self, name):
+        """Jemand, der nicht zum aktuellen Run gehört, ist verbunden: dem Host anbieten, zu seinem Run zu
+        wechseln (gleicher Partnername, gleiches Spiel) oder einen neuen mit ihm zu starten."""
+        k = name.lower()
+        now = time.time()
+        if now - self.join_no.get(k, 0) < 600:
+            return
+        old = self.join_req.get(k)
+        if old:
+            old["t"] = now
+            return
+        run = None
+        try:
+            import runs
+            me = [p.get("name", "").lower() for p in self.run.s.get("players", {}).values()]
+            for r in runs.list_archived(DATA_DIR, self.run.s.get("game")):
+                names = [n.lower() for n in r.get("players") or []]
+                if k in names and not r.get("solo") and not r.get("gameover"):
+                    run = {"file": r["file"], "nr": r.get("nr"), "players": r.get("players")}
+                    break
+        except Exception:
+            pass
+        self.join_req[k] = {"name": name, "t": now, "run": run}
+        self.run.log(None, f"{name} möchte mitspielen – dieser Run gehört aber "
+                           f"{' & '.join(p.get('name', '?') for p in self.run.s.get('players', {}).values())}.")
+
     def view(self):
         with self.lock:
             v = rules.view(self.run)
+            now = time.time()
+            for k, q in list(self.join_req.items()):
+                if now - q["t"] > 20 or any(p.get("name", "").lower() == k for p in self.run.s.get("players", {}).values()):
+                    self.join_req.pop(k, None)
+            if self.join_req:
+                v["join_request"] = max(self.join_req.values(), key=lambda q: q["t"])
             cur = self.run.s.get("game")
             for name, (g, t) in self.wrong.items():
                 if time.time() - t < 20 and cur in GAMEDATAS:
@@ -754,6 +790,14 @@ def make_handler(store, code, run_ctx=None):
                 if isinstance(res, dict):
                     res = dict(res, run_created=store.run.s.get("created"), run_nr=store.run.s.get("nr"))
                 self._json(res)
+            elif self.path == "/api/join_no":
+                if not self._local():
+                    return self._json({"error": "nur auf dem PC des Hosts"}, 403)
+                k = str(body.get("name") or "").lower()
+                with store.lock:
+                    store.join_no[k] = time.time()
+                    store.join_req.pop(k, None)
+                self._json({"ok": True})
             elif self.path == "/api/online":
                 if not self._local():
                     return self._json({"error": "nur auf dem PC des Hosts"}, 403)

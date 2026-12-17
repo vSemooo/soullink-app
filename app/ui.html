@@ -234,6 +234,10 @@ table.stats tr.sum td{color:var(--mute)}
 .view .players .vlist{display:none}
 .view .players .vlist.open{display:block}
 .view .duobar{flex-wrap:wrap;row-gap:6px}}
+#joinbar{position:fixed;top:62px;left:50%;transform:translateX(-50%);z-index:60;width:min(760px,calc(100vw - 24px))}
+.jb{box-shadow:0 10px 30px #0008;padding:12px 14px;border:1px solid var(--red);border-radius:12px;background:var(--card);display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.jb b{font-size:15px}.jb .sub{flex:1 1 260px}.jb .btns{display:flex;gap:8px;flex-wrap:wrap}
+.view #joinbar{display:none}
 </style>
 </head>
 <body>
@@ -253,6 +257,7 @@ table.stats tr.sum td{color:var(--mute)}
  </div>
  <div class="body" id="body">
   <nav id="nav"></nav>
+  <div id="joinbar"></div>
   <main id="main"></main>
   <aside id="aside"></aside>
  </div>
@@ -693,7 +698,13 @@ const RULES_XY=['Horden zählen nicht als Begegnung.','Freundessafari: die erste
 const RULES_SOLO=['Nur die erste Begegnung pro Gebiet zählt.','Dupes-Klausel: Entwicklungslinien, die du schon gefangen hast oder denen du schon begegnet bist, zählen nicht.','Shiny-Klausel: Shinys verbrauchen kein Gebiet und dürfen jedes bestehende Pokémon ersetzen.','Besiegte Pokémon sind tot.','Statics, Legendäre, Umherstreifer und Eier zählen als eigenes Gebiet.','Level-Cap: Nur ein Pokémon im Team darf das Level des nächsten Arenaleiters haben, alle anderen müssen mindestens zwei Level darunter bleiben. Das gilt vor dem Kampf – Level-Ups während des Kampfs sind erlaubt.','Die Challenge beginnt nach dem ersten Rivalenkampf (spätestens mit der ersten wilden Begegnung). In X/Y zählen Begegnungen erst nach dem Fang-Tutorial.','Verlierst du einen Kampf (alle besiegt), ist der Run vorbei.'];
 
 /* ---------- Gesamt ---------- */
-function render(){if(!S)return;buildColors();renderTop();showUpd();renderNav();
+function renderJoin(){let h='';const q=S.join_request,pn=Object.values(S.players||{}).map(p=>p.name).filter(Boolean);
+  if(q&&RUNS.manage&&!VIEW){const r=q.run;h=`<div class="jb"><span class="sub"><b>${esc(q.name)} möchte mitspielen.</b><br>Dieser Run gehört ${esc(pn.join(' & '))}.${r?` Mit ${esc(q.name)} gibt es schon Run ${esc(r.nr||'?')}.`:''}</span><span class="btns">
+    ${r?`<button class="btn pri" data-jswitch="${esc(r.file)}">Zu Run ${esc(r.nr||'?')} wechseln</button>`:`<button class="btn pri" data-jnew="1">Neuen Run mit ${esc(q.name)} starten</button>`}
+    <button class="btn" data-jno="${esc(q.name)}">Ablehnen</button></span></div>`}
+  else if(!S.solo&&ME&&pn.length>=2&&!pn.some(n=>n.toLowerCase()===ME)&&!RUNS.manage&&!VIEW)h=`<div class="jb"><span class="sub"><b>Du gehörst nicht zu diesem Run.</b><br>Er gehört ${esc(pn.join(' & '))}. Der Host bekommt eine Anfrage und kann zu eurem Run wechseln oder einen neuen starten – bitte kurz warten.</span></div>`;
+  if($('joinbar').dataset.h!==h){$('joinbar').innerHTML=h;$('joinbar').dataset.h=h}}
+function render(){if(!S)return;buildColors();renderTop();showUpd();renderNav();renderJoin();
   const ae=document.activeElement;const busySel=ae&&$('main').contains(ae)&&(ae.tagName==='SELECT'||ae.id==='dumpnote'||ae.id==='onl_tok');
   if(!busySel)({team:renderTeam,gebiete:renderGebiete,box:renderBox,friedhof:renderFriedhof,details:renderDetails,typen:renderTypen,run:renderRun}[page]||renderTeam)();
   renderAside();
@@ -719,7 +730,9 @@ document.addEventListener('click',ev=>{
   const tr=ev.target.closest('[data-trow]');if(tr){const k=+tr.dataset.trow;teamOpen=teamOpen===k?null:k;render();return}
   const br=ev.target.closest('[data-brow]');if(br){const k=+br.dataset.brow;bankOpen=bankOpen===k?null:k;render();return}
   const t=ev.target.closest('button');if(!t)return;const ds=t.dataset;
-  if(ds.run==='new')(async()=>{await runPost('/api/run_new',{});if(runMsg)return;
+  if(ds.jswitch){runPost('/api/run_restore',{file:ds.jswitch});return}
+  if(ds.jno){fetch('/api/join_no',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:store.get('sl_code',''),name:ds.jno})}).then(()=>{LAST_ST='';load()});return}
+  if(ds.run==='new'||ds.jnew)(async()=>{await runPost('/api/run_new',{});if(runMsg)return;
     try{runMsg='Neue ROM wird geladen …';render();const j=await (await fetch(BACK+'/api/run_switch',{method:'POST',body:'{}'})).json();
       if(j.randomize){location.href=BACK+'/?randomize=1';return}
       runMsg=j.error?('Neue ROM: '+j.error):j.info||'';render()}catch(e){runMsg='';render()}})();
