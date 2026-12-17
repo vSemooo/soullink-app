@@ -671,6 +671,15 @@ def starters_for(game):
                          for o, (sp, f, lv) in zip(starter3ds.ORIG, st)]}
 
 
+def gamedata_of(store):
+    g = store.run.g
+    out = {k: g[k] for k in ("game", "title", "species", "locations", "type_names", "natures",
+                             "abilities", "items", "moves")}
+    out["egg_givers"] = g.get("egg_givers") or {}
+    out["enc_locations"] = g.get("enc_locations") or []
+    return out
+
+
 def make_handler(store, code, run_ctx=None):
     ui = open(os.path.join(HERE, "ui.html"), "rb").read()
 
@@ -722,12 +731,12 @@ def make_handler(store, code, run_ctx=None):
                     out["archived"] = runs.list_archived(run_ctx[0], run_ctx[1].get("game"))
                 self._json(out)
             elif self.path == "/api/gamedata":
-                g = store.run.g
-                out = {k: g[k] for k in ("game", "title", "species", "locations", "type_names", "natures",
-                                         "abilities", "items", "moves")}
-                out["egg_givers"] = g.get("egg_givers") or {}
-                out["enc_locations"] = g.get("enc_locations") or []
-                self._json(out)
+                self._json(gamedata_of(store))
+            elif self.path == "/api/online":
+                if not self._local():
+                    return self._json({"error": "nur auf dem PC des Hosts"}, 403)
+                import online
+                self._json(online.public(DATA_DIR))
             else:
                 self._json({"error": "nicht gefunden"}, 404)
 
@@ -745,6 +754,23 @@ def make_handler(store, code, run_ctx=None):
                 if isinstance(res, dict):
                     res = dict(res, run_created=store.run.s.get("created"), run_nr=store.run.s.get("nr"))
                 self._json(res)
+            elif self.path == "/api/online":
+                if not self._local():
+                    return self._json({"error": "nur auf dem PC des Hosts"}, 403)
+                import online
+                d = online.load(DATA_DIR)
+                msg = ""
+                if "token" in body:
+                    tok = str(body.get("token") or "").strip()
+                    if tok:
+                        ok, msg = online.check_token(tok)
+                        if not ok:
+                            return self._json({"error": msg})
+                    d["token"] = tok
+                if "enabled" in body:
+                    d["enabled"] = bool(body["enabled"])
+                online.save(DATA_DIR, d)
+                self._json(dict(online.public(DATA_DIR), info=msg))
             elif self.path == "/api/action":
                 self._json(store.action(body.get("action") or {}, me=str(body.get("me") or "")[:24]))
             elif self.path == "/api/dump":
@@ -830,6 +856,18 @@ class Session:
                 raise RuntimeError(f"Port {self.port} ist belegt – läuft der Tracker schon? ({e})")
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             self.srv = srv
+            try:
+                import online
+
+                def _build():
+                    import runs
+                    with store.lock:
+                        runs.ensure_numbers(DATA_DIR, store.run.s)
+                        cur = runs.summary(store.run.s)
+                    return store.view(), cur, gamedata_of(store)
+                online.start(DATA_DIR, _build, self.stop_ev, self.log)
+            except Exception as e:
+                self.log(f"Online teilen nicht verfügbar ({e}).")
             self.ui_url = f"http://localhost:{self.port}/?me={urllib.parse.quote(name)}"
             self.link, self.link_ok = f"Server läuft auf Port {self.port}", True
             if solo:

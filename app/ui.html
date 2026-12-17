@@ -212,6 +212,28 @@ table.stats tr.sum td{color:var(--mute)}
 .sc img{width:60px;height:60px;image-rendering:pixelated}
 .sc .o{display:grid;justify-items:center;opacity:.45;font-size:11px}.sc .o img{width:42px;height:42px}
 .sc .r{display:grid;justify-items:center;font-size:13px;text-align:center}.sc .ar{color:var(--mute)}
+.view #backbtn,.view #emuchip,.view #bonbtn,.view #newrunbtn,.view #updbtn,.view #partnerchip{display:none!important}
+.view .app{display:block!important}
+.view .top{flex-wrap:wrap;height:auto!important;padding:10px 14px!important;row-gap:6px}
+.view .top .logo{flex:1 1 100%;font-size:17px}
+.view #runchip{white-space:normal}.view .top [data-dlg=rules]{margin-left:auto}
+.view #viewchip{flex:1 1 100%;background:none;padding:0;color:var(--mute);font-size:11.5px;order:9}
+.view nav .cnt{display:none!important}
+.view main select,.view main input[type=search],.view main input[type=text],.view main input[type=password],.view [data-act],.view [data-pr],.view [data-startch],.view [data-tutdone],.view [data-dead],.view [data-run],.view [data-runfile],.view [data-reroll],.view [data-promote],.view [data-fill],.view [data-clear],.view [data-dump],.view [data-move],.view [data-copy],.view .here{display:none!important}
+@media(max-width:860px){
+.view nav{position:fixed!important;left:0;right:0;bottom:0;z-index:50;border-top:1px solid var(--line2)!important;border-bottom:0!important;justify-content:space-around;padding:6px 4px calc(10px + env(safe-area-inset-bottom))!important;background:var(--bar)!important}
+.view nav button{flex-direction:column;gap:3px!important;padding:6px 4px!important;font-size:10px!important}
+.view nav button span{display:block!important}
+.view main{padding-bottom:110px!important}
+.view .players{grid-template-columns:1fr 1fr!important;gap:8px!important}
+.view .players.solo{grid-template-columns:1fr!important}
+.view .players .pl{padding:10px 12px!important}
+.view .players .pl h3{flex-wrap:wrap;gap:4px 6px;font-size:15px!important}
+.view .players .pl h3 small{display:none}
+.view .players .pl h3 .tag{font-size:11px!important;padding:2px 8px!important;margin-left:0!important;order:3}
+.view .players .vlist{display:none}
+.view .players .vlist.open{display:block}
+.view .duobar{flex-wrap:wrap;row-gap:6px}}
 </style>
 </head>
 <body>
@@ -222,6 +244,7 @@ table.stats tr.sum td{color:var(--mute)}
   <span class="chip" id="runchip">Lädt …</span>
   <span class="chip" id="emuchip"></span>
   <span class="chip" id="partnerchip" hidden></span>
+  <span class="chip" id="viewchip" hidden></span>
   <div class="sp"></div>
   <button class="tbtn upd" id="updbtn" hidden></button>
   <button class="tbtn" id="bonbtn" hidden title="Einmal pro Spielstand: 999 Sonderbonbons in die Medizin-Tasche">🍬 999 Sonderbonbons</button>
@@ -242,6 +265,7 @@ table.stats tr.sum td{color:var(--mute)}
 <script>
 {
 const $=id=>document.getElementById(id);
+const VIEW=!!window.SL_VIEW;if(VIEW)document.documentElement.classList.add('view');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let G={species:[],locations:[]},S=null,RUNS={manage:false,archived:[]};
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -295,6 +319,7 @@ function renderNav(){const c=S.counts||{};const cnt={gebiete:S.areas.length||'',
   $('nav').innerHTML=PAGES.map(([k,l,ic])=>`<button class="${page===k?'on':''}" data-page="${k}" title="${l}"><i>${ic}</i><span>${l}</span>${cnt[k]?`<span class="cnt">${cnt[k]}</span>`:''}</button>`).join('')+
     `<div class="foot">${esc(S.solo?'Nuzlocke':'Soul Link')} · ${esc(G.title?'Pokémon '+G.title:'')}<br>Version 2</div>`}
 function renderTop(){
+  if(VIEW){const c=$('viewchip');c.hidden=false;const m=Math.max(0,Math.round((Date.now()/1000-(window.SL_T||0))/60));c.innerHTML=`<span class="dot ${m<3?'on':'mid'}"></span>Stand ${m<1?'gerade eben':m<60?'vor '+m+' Min.':m<1440?'vor '+Math.round(m/60)+' Std.':'vom '+new Date(window.SL_T*1000).toLocaleDateString('de-DE')}`}
   const cur=RUNS.current;$('runchip').innerHTML=`<b>${cur&&cur.nr?'Run '+cur.nr:'Run'}</b> · Pokémon ${esc(G.title||'?')} · ${GEN6.includes(G.game)?'3DS':GBA.includes(G.game)?'GBA':'DS'}`;
   const emu=GEN6.includes(G.game)?'Azahar':GBA.includes(G.game)?'mGBA':'melonDS';
   const anyOn=SLOTS().some(k=>online(S.players[k]));
@@ -340,7 +365,7 @@ function playerCard(k){const p=S.players[k];
   return `<div class="pl"><h3><span class="dot ${dotCls(p)}"></span>${esc(p.name)} <small>${role}</small>
     ${v.length?`<button class="tag warn" data-vio="${k}">⚠ ${v.length===1?esc(v[0].t||v[0]):v.length+' Regelverstöße'}</button>`:`<span class="tag ok">Alles regelkonform</span>`}</h3>
     <div class="stats">${S.solo?badges:''}${cap&&S.solo?`<span>Level-Cap <b>${esc(cap.rest)}/${esc(cap.cap)}</b></span>`:''}<span title="Gestorben bei ${esc(p.name)} (ohne Seelenband-Tode)">Tode <b>${p.deaths||0}</b></span></div>
-    ${v.length>1||openVio===k?`<div class="vlist">${v.map(x=>`<div><b>${esc(x.t||x)}</b>${x.tip?` <em>→ ${esc(x.tip)}</em>`:''}</div>`).join('')}</div>`:''}
+    ${v.length>1||openVio===k?`<div class="vlist${openVio===k?' open':''}">${v.map(x=>`<div><b>${esc(x.t||x)}</b>${x.tip?` <em>→ ${esc(x.tip)}</em>`:''}</div>`).join('')}</div>`:''}
     ${p.challenge===false?`<div class="chal">⏳ Challenge startet ${['e','hg','ss'].includes(G.game)?'mit den ersten Pokébällen':'nach dem ersten Rivalenkampf'} <button class="btn" data-startch="${k}">Jetzt starten</button></div>`:''}
     ${p.tut===false?`<div class="chal">⏳ Fang-Tutorial noch nicht erkannt – wilde Begegnungen zählen noch nicht <button class="btn" data-tutdone="${k}">Tutorial erledigt</button></div>`:''}
     ${p.tut===true&&p.tut_fresh?`<div class="chal">✓ Fang-Tutorial erkannt – wilde Begegnungen zählen</div>`:''}</div>`}
@@ -595,11 +620,19 @@ function fmtT(t){if(!t)return'–';const d=new Date(t*1000);return d.toLocaleDat
 function runLine(r){return `${esc(r.solo?'Nuzlocke':'Soul Link')} · Pokémon ${esc(r.game)} · ${esc(r.players.join(' & ')||'noch kein Spieler')} · ${r.paare} ${r.solo?'gefangen':'Paare'} · ${r.tote} Tote${r.gameover?' · Game Over':''}`}
 function renderRun(){const R=RUNS;
   let h=`<h2 class="sec"><span>Aktueller Run</span></h2><div class="card">${R.current?`<div style="font-size:16px;font-weight:700">Run ${R.current.nr||'?'}</div><div class="sub" style="margin-top:4px">${runLine(R.current)} · angelegt ${fmtT(R.current.created)}</div>`:'<span class="sub">Lädt …</span>'}
-    ${R.manage?'<div style="margin-top:12px"><button class="btn pri" data-dlg="newrun">Neuen Run starten</button></div>':'<div class="sub" style="margin-top:10px">Runs wechseln kann nur der Host.</div>'}</div>`;
+    ${VIEW?'':R.manage?'<div style="margin-top:12px"><button class="btn pri" data-dlg="newrun">Neuen Run starten</button></div>':'<div class="sub" style="margin-top:10px">Runs wechseln kann nur der Host.</div>'}</div>`;
+  if(!VIEW&&R.manage){if(!ONL&&!ONL_LOADING){ONL_LOADING=true;loadOnl()}
+    const o=ONL||{};const ago=o.last?Math.round((Date.now()/1000-o.last)/60):null;
+    h+=`<h2 class="sec"><span>Handy-Ansicht · Run online teilen</span></h2><div class="card form"><span class="sub">Lädt den aktuellen Stand in ein geheimes GitHub-Gist. Über den Link siehst du den Run am Handy – auch unterwegs und wenn dieser PC aus ist (dann den letzten Stand). Nur anschauen, nichts ändern. Token einmal <a href="https://github.com/settings/tokens/new?scopes=gist&description=SoulLink%20Handy-Ansicht" target="_blank" rel="noopener" style="color:var(--ink)">hier bei GitHub erstellen</a> (Ablauf z. B. „No expiration“, nur Haken bei „gist“) und unten einfügen.</span>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="password" id="onl_tok" placeholder="${o.has_token?'Token hinterlegt ✓ – zum Ändern neu einfügen':'GitHub-Token (classic, Haken bei „gist“) einfügen'}" autocomplete="off" style="flex:1;min-width:220px"><button class="btn" id="onl_save">Token speichern</button></div>
+    <label class="check" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="onl_en"${o.enabled?' checked':''}${o.has_token?'':' disabled'}> Run online teilen</label>
+    ${o.url?`<div class="runline"><span><b>Link fürs Handy</b><br><code class="sub" style="user-select:all;word-break:break-all">${esc(o.url)}</code></span><button class="btn" id="onl_copy">Kopieren</button></div>`:o.enabled?'<span class="sub">Der Link erscheint nach dem ersten Hochladen (ein paar Sekunden).</span>':''}
+    ${o.error?`<span class="sub" style="color:var(--badt)">${esc(o.error)}</span>`:o.enabled&&ago!=null?`<span class="sub">Zuletzt hochgeladen ${ago<1?'gerade eben':'vor '+ago+' Min.'}</span>`:''}
+    ${ONL_MSG?`<span class="sub">${esc(ONL_MSG)}</span>`:''}</div>`}
   if(R.manage){h+=`<h2 class="sec"><span>Alte Runs</span><span>${R.archived.length}</span></h2>`;
     h+=R.archived.length?`<div class="card">${R.archived.map(r=>`<div class="runline"><span><b>Run ${r.nr||'?'}</b> <span class="sub">· ${runLine(r)} · ${fmtT(r.created)}</span></span><button class="btn" data-runfile="${esc(r.file)}">Wechseln</button></div>`).join('')}</div>`:'<div class="empty">Noch keine alten Runs.</div>'}
-  if(!S.solo)h+=`<h2 class="sec"><span>Raum-Code</span></h2><div class="card form"><span class="sub">Wird beim Start automatisch gesetzt. Nur ändern, wenn der Tracker „Falscher Raum-Code“ meldet.</span><input type="password" id="code" value="${esc(store.get('sl_code',''))}" autocomplete="off"></div>`;
-  {const nm=encodeURIComponent((S.players[SLOTS().find(k=>(S.players[k].name||'').toLowerCase()===ME)||'p1']||{}).name||'');
+  if(!VIEW&&!S.solo)h+=`<h2 class="sec"><span>Raum-Code</span></h2><div class="card form"><span class="sub">Wird beim Start automatisch gesetzt. Nur ändern, wenn der Tracker „Falscher Raum-Code“ meldet.</span><input type="password" id="code" value="${esc(store.get('sl_code',''))}" autocomplete="off"></div>`;
+  if(!VIEW){const nm=encodeURIComponent((S.players[SLOTS().find(k=>(S.players[k].name||'').toLowerCase()===ME)||'p1']||{}).name||'');
    const OV=[['links','PKMN DATA – Seelenband-Paare (2 Spalten)','190 × 560'],['tode','Todeszähler (du)','130 × 70'],['tode&slot=partner&align=right','Todeszähler (Partner)','130 × 70'],['orden','Orden-Leiste (mit &mode=rest nur die fehlenden)','680 × 90'],['info','CAP / RUN / BEST','270 × 250'],['team','Team mit Seelenband-Partnern','980 × 170 (waagerecht) · mit &layout=vertical: 290 × 820'],['enc','Begegnung: darf ich fangen?','520 × 110'],['stats','Orden, Level-Cap, Links, Tode','560 × 90'],['grave','Friedhof','600 × 200'],['events','Einblendungen (Tod, Shiny, Fang, Orden)','560 × 320']];
    h+=`<h2 class="sec"><span>Stream-Overlay (OBS)</span></h2><div class="card"><div class="sub" style="margin-bottom:10px">In OBS je Baustein eine <b>Browserquelle</b> anlegen, Adresse einfügen und die Größe eintragen. Der Hintergrund ist durchsichtig, alles aktualisiert sich live. Mit <code>&box=0</code> ohne dunklen Kasten.</div>
    ${OV.map(([p,t,sz])=>{const url=`${location.origin}/overlay?part=${p}&me=${nm}`;return `<div class="runline"><span><b>${t}</b> <span class="sub">· ${sz}</span><br><code class="sub" style="user-select:all">${esc(url)}</code></span><button class="btn" data-copy="${esc(url)}">Kopieren</button></div>`}).join('')}</div>`}
@@ -610,7 +643,15 @@ function renderRun(){const R=RUNS;
    ${dumpMsg?`<span class="sub">${esc(dumpMsg)}</span>`:''}</div>`}
   if(runMsg)h+=`<div class="al bad" style="margin-top:12px"><span>${esc(runMsg)}</span></div>`;
   $('main').innerHTML=h}
-let runMsg='',DUMPNOTE='',dumpMsg='',UPD=null;
+let runMsg='',DUMPNOTE='',dumpMsg='',UPD=null,ONL=null,ONL_LOADING=false,ONL_MSG='';
+async function loadOnl(){try{ONL=await (await fetch('/api/online',{cache:'no-store'})).json()}catch(e){}ONL_LOADING=false;if(page==='run')render()}
+async function postOnl(body){ONL_MSG='';try{const j=await (await fetch('/api/online',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:store.get('sl_code',''),...body})})).json();
+  if(j.error)ONL_MSG=j.error;else{ONL=j;ONL_MSG=j.info||''}}catch(e){ONL_MSG='Tracker nicht erreichbar.'}render()}
+if(!VIEW)setInterval(()=>{if(page==='run'&&RUNS.manage)loadOnl()},15000);
+document.addEventListener('click',e=>{const id=e.target.id;
+  if(id==='onl_save'){const v=$('onl_tok').value.trim();postOnl({token:v})}
+  else if(id==='onl_copy'&&ONL&&ONL.url){navigator.clipboard&&navigator.clipboard.writeText(ONL.url);ONL_MSG='Link kopiert.';render()}});
+document.addEventListener('change',e=>{if(e.target.id==='onl_en')postOnl({enabled:e.target.checked})});
 // Update-Hinweis: fragt das eigene Startfenster (nur in der installierten App vorhanden)
 async function checkUpd(){try{const j=await (await fetch(BACK+'/api/update',{cache:'no-store'})).json();UPD=j.update?j:null;
     const lg=document.querySelector('.top .logo');if(lg&&j.installed&&!lg.querySelector('.ver'))lg.insertAdjacentHTML('beforeend',`<span class="ver">${String(j.installed).replace(/[<>&]/g,'')}</span>`)}catch(e){UPD=null}showUpd()}
@@ -653,7 +694,7 @@ const RULES_SOLO=['Nur die erste Begegnung pro Gebiet zählt.','Dupes-Klausel: E
 
 /* ---------- Gesamt ---------- */
 function render(){if(!S)return;buildColors();renderTop();showUpd();renderNav();
-  const ae=document.activeElement;const busySel=ae&&$('main').contains(ae)&&(ae.tagName==='SELECT'||ae.id==='dumpnote');
+  const ae=document.activeElement;const busySel=ae&&$('main').contains(ae)&&(ae.tagName==='SELECT'||ae.id==='dumpnote'||ae.id==='onl_tok');
   if(!busySel)({team:renderTeam,gebiete:renderGebiete,box:renderBox,friedhof:renderFriedhof,details:renderDetails,typen:renderTypen,run:renderRun}[page]||renderTeam)();
   renderAside();
   $('ruleslist').innerHTML=(S.solo?RULES_SOLO:RULES_SL).concat(['x','y'].includes(G.game)?RULES_XY:['or','as'].includes(G.game)?RULES_ORAS:G.game==='e'?RULES_E:['fr','lg'].includes(G.game)?RULES_FRLG:['hg','ss'].includes(G.game)?RULES_HGSS:[]).map(r=>`<li>${esc(r)}</li>`).join('');
@@ -669,6 +710,7 @@ async function runPost(path,body){runMsg='';
   document.querySelectorAll('.modal').forEach(m=>m.hidden=true);openRow=null;await loadG();await load();await loadRuns()}
 
 document.addEventListener('click',ev=>{
+  if(VIEW&&ev.target.closest('[data-act],[data-pr],[data-startch],[data-tutdone],[data-dead],[data-run],[data-runfile],[data-reroll],[data-promote],[data-fill],[data-clear],[data-dump],[data-move],[data-copy],[data-badge],[data-ovr],[data-res],[data-sp],[data-dlg=newrun]'))return;
   const d=ev.target.closest('[data-dlg]');if(d){document.querySelectorAll('.modal').forEach(m=>m.hidden=true);if(d.dataset.dlg)$('dlg_'+d.dataset.dlg).hidden=false;return}
   if(ev.target.classList.contains('modal')){ev.target.hidden=true;return}
   const hv=ev.target.closest('[data-hgview]');if(hv){HGVIEW=hv.dataset.hgview==='auto'?null:+hv.dataset.hgview;render();return}
