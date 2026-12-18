@@ -690,6 +690,11 @@ def prepare_3ds_save(game, nr, fresh=False):
     if not save_needs_change(game, nr, fresh):
         return True, ""
     act = active_run(game)
+    if act is None and not fresh:
+        # erstes Mal mit Run-Verwaltung (z. B. nach einem Update): der Spielstand in Azahar gehört zu diesem
+        # Run – nicht wegräumen, nur merken
+        set_active_run(game, nr)
+        return True, ""
     ok, info = archive_3ds_save(game, act if act and act != nr else None)
     if not ok:
         return False, info
