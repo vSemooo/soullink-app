@@ -127,6 +127,9 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
 .fr .x{background:none;border:0;color:#556;font-size:13px;padding:4px}
 #invbox{position:fixed;right:18px;bottom:18px;width:min(380px,calc(100% - 36px));z-index:60;display:grid;gap:10px}
 .inv{background:var(--card);border:1px solid var(--red);border-radius:12px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.cont{border:1px solid var(--red);border-radius:12px;padding:14px 16px;margin-bottom:16px;background:var(--card)}
+.cont .k{font-size:11px;letter-spacing:1.1px;color:#7b84a0;font-weight:700}.cont .t{font-size:17px;font-weight:700;margin:2px 0}
+.cont .row2{display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:10px;flex-wrap:wrap}
 .inv .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
 </style>
 </head>
@@ -154,9 +157,11 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
   <div class="steps" id="steps"></div>
   <div id="err" class="err" hidden style="margin:0 0 14px"></div>
   <div class="pane" id="st1"><div>
+  <div id="contcard"></div>
   <div class="meline"><div class="av" id="meav">?<span class="d on"></span></div><label>Dein Name<input type="text" id="name" maxlength="24" autocomplete="off" placeholder="So sehen dich deine Freunde"></label></div>
   <div class="lbl" id="frhead">Freunde</div>
   <div class="card" id="friends"><span class="muted">Suche im Netzwerk …</span></div>
+  <label class="check" style="margin-top:8px"><input type="checkbox" id="autoacc"> <span>Einladungen von Freunden, mit denen ich einen Run habe, automatisch annehmen</span></label>
   <div class="grid c2" style="margin-top:12px">
    <button class="opt" type="button" data-solo="1"><div><b>Allein spielen</b><small>Normaler Nuzlocke</small></div></button>
    <button class="opt" type="button" data-manual="1" id="manualbtn"><div><b>Von Hand verbinden</b><small>Mit IP und Raum-Code, wie bisher</small></div></button>
@@ -409,7 +414,7 @@ async function poll(){
 /* ---------- Freunde (Hamachi) ---------- */
 let FD={friends:[],incoming:[],answers:[],mine:[]},WAIT=null,FRMSG='',ANS_SEEN={};
 const TT=k=>(GAMES[CON_OF[k]]||[]).find(g=>g[0]===k)?.[1]||k;
-const eqn=(a,b)=>String(a||'').toLowerCase()===String(b||'').toLowerCase();
+const eqn=(a,b)=>String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();
 function ago(t){const m=Math.round((Date.now()/1000-t)/60);return m<2?'gerade eben':m<60?'vor '+m+' Min.':m<1440?'vor '+Math.round(m/60)+' Std.':'vor '+Math.round(m/1440)+' Tagen'}
 function plan(f){const me=$('name').value.trim(),has=(r,n)=>(r.players||[]).some(p=>eqn(p,n));
   const mine=(FD.mine||[]).find(r=>has(r,f.name)),theirs=(f.runs||[]).find(r=>has(r,me));
@@ -419,6 +424,7 @@ function plan(f){const me=$('name').value.trim(),has=(r,n)=>(r.players||[]).some
   return{role:'host',run:null,label:'Neuer Run – du hostest'}}
 function fstatus(f){if(!f.online)return'Offline · zuletzt '+ago(f.seen);
   if(f.status==='idle'||!f.status)return'Online · wartet';
+  if(f.status==='busy'||!f.game)return'Online · spielt gerade';
   const with_=(f.players||[]).filter(p=>!eqn(p,f.name));
   return `Spielt ${esc(TT(f.game))}${f.nr?' · Run '+f.nr:''}${f.status==='solo'?' · allein':with_.length?' mit '+esc(with_.join(' & ')):f.status==='host'?' · wartet auf Partner':''}`}
 function renderFriends(){const L=FD.friends||[],on=L.filter(f=>f.online).length,me=$('name').value.trim();
@@ -433,7 +439,25 @@ function renderFriends(){const L=FD.friends||[],on=L.filter(f=>f.online).length,
     :`<div class="muted">${FD.error?esc(FD.error):'Noch niemand gefunden. Freunde erscheinen hier, sobald sie die App im selben Hamachi-Netzwerk offen haben.'}</div>`;
   if(!me)h+=`<div class="muted" style="margin-top:8px;color:var(--warn)">Gib oben deinen Namen ein – erst dann sehen dich die anderen.</div>`;
   if(FRMSG)h+=`<div class="muted" style="margin-top:8px;color:var(--warn)">${esc(FRMSG)}</div>`;
-  setHTML($('friends'),h);renderInv()}
+  setHTML($('friends'),h);renderInv();renderCont();$('autoacc').checked=!!FD.auto}
+/* Weiterspielen: zuletzt gespielter gemeinsamer Run */
+function contRun(){const me=$('name').value.trim();if(!me)return null;const L=[];
+  for(const r of FD.mine||[]){const pt=(r.players||[]).filter(p=>!eqn(p,me));if(r.cur&&pt.length)L.push({...r,host:true,partner:pt[0]})}
+  for(const f of FD.friends||[])for(const r of f.runs||[])if(r.cur&&(r.players||[]).some(p=>eqn(p,me)))L.push({...r,host:false,partner:f.name,fid:f.id});
+  L.sort((a,b)=>(b.last||b.created||0)-(a.last||a.created||0));return L[0]||null}
+function renderCont(){const c=contRun(),el=$('contcard');if(!c){setHTML(el,'');return}
+  const f=(FD.friends||[]).find(x=>c.fid?x.id===c.fid:eqn(x.name,c.partner)),on=f&&f.online;
+  const w=WAIT&&f&&WAIT.id===f.id;
+  setHTML(el,`<div class="cont"><div class="k">WEITERSPIELEN</div><div class="t">Run ${c.nr||'?'} mit ${esc(c.partner)}</div>
+   <div class="muted">${esc(TT(c.game))} · ${c.orden||0} Orden · ${c.tote||0} Tote · zuletzt ${ago(c.last||c.created||0)}${c.host?'':' · '+esc(c.partner)+' hostet'}</div>
+   <div class="row2"><span class="muted"><span style="color:${on?'var(--ok)':'#556'}">●</span> ${esc(c.partner)} ist ${on?'online':'offline'}</span>
+   ${w?`<span class="muted">Warte auf ${esc(c.partner)} …</span>`:(c.host||on)?'<button class="btn pri" data-cont="1" type="button">Weiterspielen</button>':`<span class="muted">${esc(c.partner)} hostet – warte, bis er online ist</span>`}</div></div>`)}
+async function doCont(){const c=contRun();if(!c)return;showErr('');
+  const f=(FD.friends||[]).find(x=>c.fid?x.id===c.fid:eqn(x.name,c.partner))||{id:'',name:c.partner};
+  if(!c.host){WAIT={id:f.id,name:f.name,t:Date.now()};await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'ask',id:f.id})});return renderFriends()}
+  FRSEL={id:f.id,name:f.name};JPORT=0;setMode('host');con=CON_OF[c.game];game=c.game;renderConsoles();renderGames();renderFriends();
+  go(4);await loadRun();if($('launch').checked){for(let i=0;i<40&&!Object.keys(ES).length;i++){if(i%10===0)loadEmus();await new Promise(r=>setTimeout(r,250))}rcFor='';await loadChoices(true)}
+  $('start').click()}
 function renderInv(){const I=(FD.incoming||[]).filter(q=>!(q.kind==='inv'&&WAIT&&WAIT.id===q.id));
   setHTML($('invbox'),I.map(q=>`<div class="inv"><div style="display:flex;gap:10px;align-items:center"><div class="av">${esc((q.name[0]||'?').toUpperCase())}</div><div><b>${esc(q.name)} will mit dir spielen</b><div class="muted">${q.kind==='inv'?`Soul Link · ${q.nr?'Run '+q.nr+' · ':''}${esc(TT(q.game))} · ${esc(q.name)} hostet`:'Du hostest – danach Spiel und ROM wählen.'}</div></div></div>
     <div class="acts"><button class="btn" data-fno="${esc(q.id)}" type="button">Ablehnen</button><button class="btn pri" data-fyes="${esc(q.id)}" type="button" style="padding:8px 16px;font-size:13px">Annehmen</button></div></div>`).join(''))}
@@ -441,7 +465,8 @@ async function loadFriends(){if(S&&S.running)return;try{FD=await (await fetch('/
   for(const a of FD.answers||[]){const k=a.id+a.t;if(ANS_SEEN[k])continue;ANS_SEEN[k]=1;
     if(!a.yes&&WAIT&&WAIT.id===a.id){FRMSG=`${a.name} hat abgelehnt.`;WAIT=null}}
   if(WAIT&&Date.now()-WAIT.t>300000){FRMSG=`${WAIT.name} hat nicht geantwortet.`;WAIT=null}
-  const inv=(FD.incoming||[]).find(q=>q.kind==='inv'&&WAIT&&WAIT.id===q.id);
+  const me=$('name').value.trim(),shared=q=>(q.players||[]).some(p=>eqn(p,me))||((FD.friends||[]).find(f=>f.id===q.id)?.runs||[]).some(r=>(r.players||[]).some(p=>eqn(p,me)));
+  const inv=(FD.incoming||[]).find(q=>q.kind==='inv'&&((WAIT&&WAIT.id===q.id)||(FD.auto&&shared(q))));
   if(inv){WAIT=null;acceptInv(inv);return}
   renderFriends()}
 function playAsHost(f,p){FRSEL={id:f.id,name:f.name};JPORT=0;setMode('host');showErr('');
@@ -466,6 +491,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     if(p.role==='ask'){WAIT={id:f.id,name:f.name,t:Date.now()};await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'ask',id:f.id})});renderFriends()}
     else playAsHost(f,p)}
   else if(d.fcancel){WAIT=null;renderFriends()}
+  else if(d.cont){doCont()}
   else if(d.fforget){await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'forget',id:d.fforget})});loadFriends()}
   else if(d.fno){await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'answer',id:d.fno,yes:false})});loadFriends()}
   else if(d.fyes){const q=(FD.incoming||[]).find(x=>x.id===d.fyes);if(!q)return;
@@ -473,6 +499,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'answer',id:q.id,yes:true})});
     const f=(FD.friends||[]).find(x=>x.id===q.id)||{id:q.id,name:q.name};const p=plan(f);
     playAsHost(f,p.role==='host'?p:{run:null});loadFriends()}});
+$('autoacc').addEventListener('change',e=>fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'auto',on:e.target.checked})}));
 let nmT=0;$('name').addEventListener('input',()=>{clearTimeout(nmT);nmT=setTimeout(()=>fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'name',name:$('name').value.trim()})}),600);renderFriends()});
 setInterval(loadFriends,2000);setTimeout(loadFriends,300);
 

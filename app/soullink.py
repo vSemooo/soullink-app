@@ -543,6 +543,87 @@ class RunStore:
         self.join_no = {}        # abgelehnt: name.lower() -> zeit
         self.rom_runs = {}       # Mitspieler: name.lower() -> zu welchem Run (created) seine geladene ROM gehört
         self.switching = False   # Host lädt gerade die ROM für einen neuen Run
+        self.pending = None      # „Neuer Run“ gedrückt, wartet bis alle ihre neue ROM geladen haben
+        self.seen_at = {}        # name.lower() -> letztes Lebenszeichen
+        self.versions = {}       # name.lower() -> App-Version
+        self.gate_open = False   # zählt erst, wenn alle Spieler einmal gleichzeitig verbunden waren
+        self.run_ctx = None
+
+    def next_nr(self):
+        import runs as _r
+        nrs = [self.run.s.get("nr") or 0]
+        try:
+            nrs += [x.get("nr") or 0 for x in _r.list_archived(self.run_ctx[0])] if self.run_ctx else []
+        except Exception:
+            pass
+        return max(nrs) + 1
+
+    def start_pending(self, by):
+        """„Neuer Run“: noch nichts archivieren – erst wenn alle ihre neue ROM geladen haben."""
+        import uuid
+        with self.lock:
+            if self.pending:
+                return self.pending
+            need = self.players_now()
+            if self.host and self.host.lower() not in [n.lower() for n in need]:
+                need.insert(0, self.host)
+            self.pending = {"id": uuid.uuid4().hex[:10], "nr": self.next_nr(), "by": by, "need": need,
+                            "ready": {}, "err": {}, "t": time.time()}
+            self.run.log(None, f"{by} will einen neuen Run – alle laden jetzt ihre neue ROM.")
+            pend = dict(self.pending)
+        cb = getattr(self, "on_pending", None)
+        if cb:
+            cb(pend)
+        return pend
+
+    def mark_ready(self, name, pid, ok=True, err=""):
+        with self.lock:
+            p = self.pending
+            if not p or p["id"] != pid:
+                return {"error": "Kein neuer Run in Vorbereitung."}
+            if ok:
+                p["ready"][name.lower()] = True
+                p["err"].pop(name.lower(), None)
+            else:
+                p["err"][name.lower()] = err or "Fehler"
+            done = all(n.lower() in p["ready"] for n in p["need"])
+        if done:
+            self.commit_pending()
+        return {"ok": True}
+
+    def cancel_pending(self, by=""):
+        with self.lock:
+            if not self.pending:
+                return
+            self.pending = None
+            self.run.log(None, f"Neuer Run abgebrochen{' von ' + by if by else ''} – es geht mit dem bisherigen Run weiter.")
+        cb = getattr(self, "on_pending_cancel", None)
+        if cb:
+            cb()
+
+    def commit_pending(self):
+        import runs as _r
+        with self.lock:
+            p = self.pending
+            if not p or not self.run_ctx:
+                return
+            old_state = self.run.s
+        fn = _r.new_run(self.run_ctx[0], self.run_ctx[1], self)
+        with self.lock:
+            self.run.s["nr"] = p["nr"]
+            self.save()
+            cr = self.run.s.get("created")
+            for n in p["need"]:
+                if n.lower() != (self.host or "").lower():
+                    self.rom_runs[n.lower()] = cr   # die vorbereitete ROM gehört zu diesem neuen Run
+            self.pending = None
+            self.run.log(None, f"Neuer Run {p['nr']} gestartet – alle haben ihre neue ROM.")
+        ca = getattr(self, "on_archived", None)
+        if ca:
+            ca(old_state, fn)
+        cb = getattr(self, "on_committed", None)
+        if cb:
+            cb()
 
     def replace_state(self, state):
         """Anderen Run übernehmen (neuer Run oder wiederhergestellter) – auch während der Tracker läuft."""
@@ -558,8 +639,32 @@ class RunStore:
             json.dump(self.run.s, f, ensure_ascii=False)
         os.replace(tmp, self.path)
 
+    def players_now(self):
+        return [p.get("name", "") for p in self.run.s.get("players", {}).values() if p.get("name")]
+
+    def _gate(self, name):
+        """Soul Link: erst zählen, wenn beide (alle) Spieler einmal gleichzeitig da waren."""
+        self.seen_at[name.lower()] = time.time()
+        if self.gate_open or self.run.s.get("solo"):
+            self.gate_open = True
+            return True
+        now = time.time()
+        live = {k for k, t in self.seen_at.items() if now - t < 20}
+        if self.host:
+            live.add(self.host.lower())         # der Host ist immer da
+        if len(live) >= 2:
+            self.gate_open = True
+            self.run.log(None, "Alle Spieler verbunden – der Tracker zählt.")
+            cb = getattr(self, "on_gate_open", None)
+            if cb:
+                threading.Thread(target=cb, daemon=True).start()   # eigenes Spiel neu einlesen
+        return self.gate_open
+
     def event(self, name, ev):
         with self.lock:
+            if not self._gate(name) or self.pending:
+                if ev.get("kind") != "status":
+                    return {}                    # noch nicht alle da / neuer Run wird vorbereitet
             g = ev.get("game")
             if g in GAMEDATAS:
                 cur = self.run.s.get("game")
@@ -678,6 +783,16 @@ class RunStore:
                     v["warnings"] = [f"{name} hat {GAMEDATAS[g]['title']} geladen, der Run ist aber "
                                      f"{GAMEDATAS[cur]['title']} – bis er wechselt, wird von ihm nichts gezählt."] + \
                         list(v.get("warnings") or [])
+            now = time.time()
+            if self.pending:
+                v["pending"] = {**self.pending, "names": self.pending["need"]}
+            others = [n for n in self.players_now() if n.lower() != (self.host or "").lower()]
+            if not self.run.s.get("solo") and self.host:
+                if not self.gate_open:
+                    v["gate_wait"] = others or ["deinen Mitspieler"]
+                v["offline"] = [n for n in others if now - self.seen_at.get(n.lower(), 0) > 25]
+            v["versions"] = dict(self.versions)
+            v["app_version"] = APP_VERSION
             cr = self.run.s.get("created")
             wait = [p.get("name") for p in self.run.s.get("players", {}).values()
                     if p.get("name") and self.rom_runs.get(p["name"].lower()) not in (None, cr)]
@@ -687,6 +802,19 @@ class RunStore:
         return v
 
 
+def _app_version():
+    for d in (HERE, os.path.dirname(HERE)):
+        for fn in (".version", "VERSION"):
+            try:
+                v = open(os.path.join(d, fn), encoding="utf-8").read().strip()
+                if v:
+                    return v.lstrip("v")
+            except OSError:
+                pass
+    return "dev"
+
+
+APP_VERSION = _app_version()
 _STARTER_LOGGED = set()
 LOG_FN = print                                   # Startfenster setzt hier sein Protokoll ein
 
@@ -753,6 +881,7 @@ def archived_payload(path):
 
 def make_handler(store, code, run_ctx=None):
     ui = open(os.path.join(HERE, "ui.html"), "rb").read()
+    store.run_ctx = run_ctx
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -770,7 +899,16 @@ def make_handler(store, code, run_ctx=None):
         def _local(self):
             return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 
+        def _code_ok(self):
+            """Ansehen nur mit Raum-Code (auf dem eigenen PC immer)."""
+            if not code or self._local():
+                return True
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            return (self.headers.get("X-Code") or (q.get("code") or [""])[0]) == code
+
         def do_GET(self):
+            if self.path.startswith("/api/") and not self.path.startswith("/api/launcher") and not self._code_ok():
+                return self._json({"error": "Raum-Code nötig", "need_code": True}, 401)
             if self.path.startswith("/api/starters"):
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 return self._json(starters_for((q.get("game") or [""])[0]))
@@ -823,6 +961,19 @@ def make_handler(store, code, run_ctx=None):
                 return self._json({"error": "Falscher Raum-Code"}, 403)
             if self.path == "/api/event":
                 nm, ev = str(body.get("name", "?"))[:24], body.get("event") or {}
+                if body.get("ver"):
+                    store.versions[nm.lower()] = str(body["ver"])[:16]
+                if ev.get("kind") == "ping":
+                    with store.lock:
+                        store._gate(nm)
+                        rr0 = body.get("rom_run")
+                        if rr0 is not None:
+                            store.rom_runs[nm.lower()] = rr0
+                        out = {"ok": True, "run_created": store.run.s.get("created"), "run_nr": store.run.s.get("nr"),
+                               "game": store.run.s.get("game"), "version": APP_VERSION, "pending": None}
+                        if store.pending:
+                            out["pending"] = {"id": store.pending["id"], "nr": store.pending["nr"]}
+                    return self._json(out)
                 rr = body.get("rom_run")
                 if rr is not None:
                     with store.lock:
@@ -834,7 +985,10 @@ def make_handler(store, code, run_ctx=None):
                                            "run_nr": store.run.s.get("nr")})
                 res = store.event(nm, ev)
                 if isinstance(res, dict):
-                    res = dict(res, run_created=store.run.s.get("created"), run_nr=store.run.s.get("nr"))
+                    res = dict(res, run_created=store.run.s.get("created"), run_nr=store.run.s.get("nr"),
+                               version=APP_VERSION, pending=None)
+                    if store.pending:
+                        res["pending"] = {"id": store.pending["id"], "nr": store.pending["nr"]}
                 self._json(res)
             elif self.path == "/api/run_opts":
                 if not self._local():
@@ -912,20 +1066,9 @@ def make_handler(store, code, run_ctx=None):
                 try:
                     if self.path == "/api/run_new":
                         cb = getattr(store, "on_new_run", None)
-                        if cb:
+                        if cb and not store.pending:
                             cb()                  # Spiel-Leser anhalten, bis die neue ROM läuft
-                        with store.lock:
-                            old_state = store.run.s
-                        fn = runs.new_run(run_ctx[0], run_ctx[1], store)
-                        ca = getattr(store, "on_archived", None)
-                        if ca:
-                            ca(old_state, fn)
-                        if remote:
-                            with store.lock:
-                                store.run.log(None, f"{body.get('me')} hat einen neuen Run gestartet.")
-                            rn = getattr(store, "on_remote_new_run", None)
-                            if rn:
-                                rn()              # der Mitspieler hat gedrückt – der Host lädt seine ROM selbst
+                        store.start_pending(str(body.get("me") or store.host or "Spieler")[:24])
                     else:
                         cb = getattr(store, "on_new_run", None)
                         if cb:
@@ -936,6 +1079,12 @@ def make_handler(store, code, run_ctx=None):
                             cb2()
                 except Exception as e:
                     return self._json({"error": f"Ging nicht: {e}"})
+                self._json({"ok": True})
+            elif self.path == "/api/run_ready":
+                self._json(store.mark_ready(str(body.get("me") or "")[:24], str(body.get("id") or ""),
+                                            bool(body.get("ok", True)), str(body.get("err") or "")[:200]))
+            elif self.path == "/api/run_cancel":
+                store.cancel_pending(str(body.get("me") or "")[:24])
                 self._json({"ok": True})
             else:
                 self._json({"error": "nicht gefunden"}, 404)
@@ -1004,7 +1153,7 @@ class Session:
                 raise RuntimeError("Bitte die IP des Hosts angeben.")
             url = f"http://{host}:{self.port}/api/event"
             self.rom_run = self.seen_run()
-            self.ui_url = f"http://{host}:{self.port}/?me={urllib.parse.quote(name)}"
+            self.ui_url = f"http://{host}:{self.port}/?me={urllib.parse.quote(name)}&code={urllib.parse.quote(code)}"
             q = queue.Queue()
 
             def sender():
@@ -1015,7 +1164,7 @@ class Session:
                         continue
                     while True:
                         try:
-                            pl = {"code": code, "name": name, "event": ev}
+                            pl = {"code": code, "name": name, "event": ev, "ver": APP_VERSION}
                             if getattr(self, "rom_run", None) is not None:
                                 pl["rom_run"] = self.rom_run
                             data = json.dumps(pl).encode("utf-8")
@@ -1036,17 +1185,21 @@ class Session:
                             break
                         except Exception as e:
                             self.link, self.link_ok = f"Host {host} nicht erreichbar", False
-                            if ev.get("kind") == "status":
+                            if ev.get("kind") in ("status", "ping"):
                                 break
                             self.log(f"Host nicht erreichbar ({e}) – neuer Versuch in 3 s")
                             time.sleep(3)
 
             def heartbeat():
+                n = 0
                 while not self.stop_ev.is_set():
                     if self.watcher is None or not self.watcher.status.startswith("verbunden"):
                         q.put({"kind": "status", "connected": False, "battle": None,
                                "info": self.watcher.status if self.watcher else ""})
-                    time.sleep(5)
+                    elif n % 2 == 0:
+                        q.put({"kind": "ping"})          # Lebenszeichen: „Almir ist verbunden“ beim Host
+                    n += 1
+                    time.sleep(4)
             threading.Thread(target=sender, daemon=True).start()
             threading.Thread(target=heartbeat, daemon=True).start()
 
@@ -1109,6 +1262,27 @@ class Session:
                 if old is None:
                     self.set_rom_run(rc)           # erstes Mal bei diesem Host: die geladene ROM gilt
             self._host_run = rc
+        pend = resp.get("pending")
+        pid = getattr(self, "_pend_id", None)
+        if pend and pend.get("id") != pid:
+            self._pend_id = pend.get("id")
+            cbp = getattr(self, "on_pending", None)
+            if cbp:
+                threading.Thread(target=cbp, args=(dict(pend),), daemon=True).start()
+        elif "pending" in resp and not pend and pid and "run_created" in resp:
+            self._pend_id = None
+            if old and rc != old and getattr(self, "prepared_nr", None) == resp.get("run_nr"):
+                self.prepared_nr = None
+                self.set_rom_run(rc)              # neuer Run ist da – die vorbereitete ROM läuft schon
+                if self.watcher:
+                    self.watcher.release()
+                self.log(f"Neuer Run {resp.get('run_nr')} gestartet.")
+                return
+            if rc == old:
+                cbc = getattr(self, "on_pending_cancel", None)
+                if cbc:
+                    threading.Thread(target=cbc, daemon=True).start()
+                return
         if old and rc != old:
             self.log("Der Host hat einen neuen Run gestartet.")
             if self.watcher and getattr(self, "on_new_run", None):

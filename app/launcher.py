@@ -40,6 +40,8 @@ def start_session(cfg):
         sl.LOG_FN = log
         sess = sl.Session(cfg, log=log)
         sess.on_new_run = _joiner_new_run
+        sess.on_pending = prepare_new
+        sess.on_pending_cancel = cancel_prep
         STATE["session"] = sess.start()
         if sess.store is not None and sess.mode != "join":
             # „Neuer Run“ im Tracker: Spiel-Leser anhalten, bis switch_rom die neue ROM geladen hat
@@ -57,6 +59,18 @@ def start_session(cfg):
                         log(f"Neue ROM für den neuen Run: {res['error']}")
                 threading.Thread(target=go, daemon=True).start()
             sess.store.on_remote_new_run = _remote_new
+            sess.store.on_pending = lambda pend: threading.Thread(target=prepare_new, args=(pend,), daemon=True).start()
+            sess.store.on_pending_cancel = lambda: threading.Thread(target=cancel_prep, daemon=True).start()
+
+            def _committed():
+                PREP.clear()
+                sess.store.switching = False
+                _RUNS_CACHE["t"] = 0
+                if sess.watcher:
+                    sess.watcher.release()
+                threading.Thread(target=lambda: (time.sleep(3), purge_pending()), daemon=True).start()
+            sess.store.on_committed = _committed
+            sess.store.on_gate_open = lambda: sess.watcher and sess.watcher.release()
 
             def _restored():                # alter Run gewählt: seine ROM + seinen Spielstand laden
                 if not sl.load_settings().get("launch_emu", True):
@@ -318,6 +332,128 @@ def _switch_rom(rom="", auto_randomize=False, existing_only=False):
     return {"ok": True, "rom": rom, "info": info}
 
 
+# ------------------------------------------------------------ „Neuer Run“ mit Bereit-Check
+PREP = {}      # eigene Vorbereitung: id, nr, key, state (busy/choice/ready/error), msg
+
+
+def _prep_report(ok, err=""):
+    s = STATE["session"]
+    p = dict(PREP)
+    if not s or not p.get("id"):
+        return
+    me = (s.cfg.get("name") or "").strip()
+    if s.store is not None:
+        s.store.mark_ready(me, p["id"], ok, err)
+        return
+    try:
+        import urllib.request
+        data = json.dumps({"code": s.cfg.get("code", ""), "me": me, "id": p["id"], "ok": ok, "err": err}).encode()
+        url = f"http://{(s.cfg.get('host') or '').strip()}:{s.port}/api/run_ready"
+        urllib.request.urlopen(urllib.request.Request(url, data, {"Content-Type": "application/json"}), timeout=5)
+    except Exception as e:
+        log(f"Bereit-Meldung an den Host ging nicht: {e}")
+
+
+def _prep_swap(rom):
+    import emulatoren
+    s = STATE["session"]
+    if not s or not PREP.get("id"):
+        return
+    game, nr, key = s.cfg.get("game"), PREP["nr"], PREP["key"]
+    PREP.update(state="busy", msg=f"Lade {os.path.basename(rom)} …")
+    emulatoren.set_rom(key, rom)
+    ok, info = emulatoren.swap_rom(game, rom, new_run=True, run_nr=nr)
+    if not PREP.get("id"):
+        return                                   # inzwischen abgebrochen
+    if ok:
+        PREP.update(state="ready", msg=f"{os.path.basename(rom)} läuft")
+        log(f"Neuer Run {nr}: {os.path.basename(rom)} geladen – bereit.")
+        if s.mode == "join":
+            s.prepared_nr = nr
+        _prep_report(True)
+    else:
+        PREP.update(state="error", msg=info or "Laden ging nicht.")
+        log(f"Neuer Run {nr}: {info}")
+        _prep_report(False, info)
+
+
+def prepare_new(pend):
+    """„Neuer Run“ wurde gedrückt: eigene neue ROM laden (gemerkt → nächste freie → Auswahl), dann bereit melden."""
+    import emulatoren
+    import rombib
+    s = STATE["session"]
+    if not s:
+        return
+    game, nr = s.cfg.get("game"), pend.get("nr")
+    key = emulatoren.rom_key(game, s.mode, nr)
+    PREP.clear()
+    PREP.update(id=pend.get("id"), nr=nr, key=key, state="busy", msg="Suche ROM …")
+    if s.watcher:
+        s.watcher.hold()
+    if not sl.load_settings().get("launch_emu", True):
+        PREP.update(state="ready", msg="Emulator-Start ist aus – neue ROM bitte selbst laden.")
+        if s.mode == "join":
+            s.prepared_nr = nr
+        return _prep_report(True)
+    ch = rombib.choices(game, key)
+    rom = ch["current"] or ch["next_free"]
+    if not rom:
+        PREP.update(state="choice", msg="Keine freie ROM im Vorrat.")
+        log(f"Neuer Run {nr}: keine freie ROM – bitte randomisieren oder eine Datei wählen.")
+        return
+    _prep_swap(rom)
+
+
+def prep_choice(act, path=""):
+    s = STATE["session"]
+    if not s or not PREP.get("id"):
+        return {"error": "Kein neuer Run in Vorbereitung."}
+    game = s.cfg.get("game")
+    if PREP.get("state") not in ("choice", "error"):
+        return {"error": "Gerade nichts zu wählen."}
+    if act == "retry":
+        threading.Thread(target=prepare_new, args=({"id": PREP["id"], "nr": PREP["nr"]},), daemon=True).start()
+    elif act == "pick":
+        if not path or not os.path.isfile(path):
+            return {"error": "Keine Datei gewählt."}
+        threading.Thread(target=_prep_swap, args=(path,), daemon=True).start()
+    elif act == "rand":
+        def go():
+            import randomizer
+            PREP.update(state="busy", msg="Randomisiere ROM …")
+            err = randomizer.generate(game, 1)
+            if err:
+                PREP.update(state="choice", msg=err)
+                return
+            t0 = time.time()
+            while time.time() - t0 < 900 and PREP.get("id"):
+                g = randomizer.GEN.get(game) or {}
+                if g.get("outputs"):
+                    return _prep_swap(g["outputs"][0])
+                if not g.get("busy"):
+                    PREP.update(state="choice", msg=g.get("error") or "Randomisieren ging nicht.")
+                    return
+                PREP["msg"] = f"Randomisiere ROM … {int(100 * (g.get('done') or 0) / (g.get('total') or 1))} %"
+                time.sleep(1)
+        threading.Thread(target=go, daemon=True).start()
+    return {"ok": True}
+
+
+def cancel_prep():
+    """Neuer Run abgebrochen: zurück zu ROM + Spielstand des bisherigen Runs."""
+    had = bool(PREP.get("id"))
+    PREP.clear()
+    s = STATE["session"]
+    if s and s.mode == "join":
+        s.prepared_nr = None
+    if had:
+        res = switch_rom(existing_only=True)
+        if res.get("error"):
+            log(f"Zurück zum bisherigen Run: {res['error']}")
+    elif s and s.watcher:
+        s.watcher.release()
+
+
 def _joiner_new_run(game):
     """Mitspieler: der Host hat einen neuen Run gestartet -> eigene neue ROM laden (ohne Vorrat: eine erzeugen)."""
     time.sleep(0.5)
@@ -358,7 +494,8 @@ def host_runs():
         except Exception:
             r = None
         if r and r.get("created") and r.get("players") and not r.get("gameover"):
-            out.append({"nr": r.get("nr"), "game": g, "players": r["players"], "cur": True, "created": r.get("created")})
+            out.append({"nr": r.get("nr"), "game": g, "players": r["players"], "cur": True, "created": r.get("created"),
+                        "last": r.get("last"), "orden": r.get("orden"), "tote": r.get("tote")})
     try:
         for r in runs.list_archived(sl.DATA_DIR):
             if r.get("solo") or r.get("gameover") or not r.get("players"):
@@ -366,7 +503,8 @@ def host_runs():
             g = next((k for k, t in runs.TITLES.items() if t == r.get("game")), None)
             if g:
                 out.append({"nr": r.get("nr"), "game": g, "players": r["players"], "cur": False,
-                            "file": r["file"], "created": r.get("created")})
+                            "file": r["file"], "created": r.get("created"), "last": r.get("last"),
+                            "orden": r.get("orden"), "tote": r.get("tote")})
     except Exception:
         pass
     out.sort(key=lambda r: r.get("created") or 0, reverse=True)
@@ -523,9 +661,12 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/emu_status"):
             import emulatoren
             self._json(emulatoren.status())
+        elif self.path.startswith("/api/prep"):
+            self._json(dict(PREP))
         elif self.path.startswith("/api/friends"):
             v = start_friends().view()
             v["myname"] = (sl.load_settings().get("name") or "").strip()
+            v["auto"] = bool(sl.load_settings().get("auto_accept"))
             v["mine"] = host_runs()
             s = STATE["session"]
             v["running"] = s.mode if s else ""
@@ -753,6 +894,8 @@ class Handler(BaseHTTPRequestHandler):
                 ok, msg = emulatoren.launch(body.get("game"), str(body.get("rom") or ""))
                 return self._json({"ok": ok, "info": msg} if ok else {"error": msg})
             return self._json({"error": "nicht gefunden"}, 404)
+        if self.path == "/api/prep":
+            return self._json(prep_choice(str(body.get("act") or ""), str(body.get("path") or "")))
         if self.path == "/api/friend":
             f = start_friends()
             fid, act = str(body.get("id", "")), body.get("act")
@@ -765,6 +908,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": bool(f.answer(fid, body.get("yes")))})
             if act == "forget":
                 f.forget(fid)
+                return self._json({"ok": True})
+            if act == "auto":
+                cfg = sl.load_settings()
+                cfg["auto_accept"] = bool(body.get("on"))
+                sl.save_settings(cfg)
                 return self._json({"ok": True})
             if act == "name":
                 cfg = sl.load_settings()

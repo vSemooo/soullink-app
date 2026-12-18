@@ -117,12 +117,19 @@ class Freunde:
             p = self._presence()
             if (p.get("name") or "").strip():
                 mine = set(self.local_ips())
+                # an alle im Netz nur: Name + frei/beschäftigt. Spiel, Run und Mitspieler nur an Run-Partner.
+                pub = {"t": "p", "id": self.me, "v": 1, "min": True, "name": p.get("name"),
+                       "status": "idle" if p.get("status") in (None, "idle") else "busy"}
                 for b in _broadcasts(mine):
-                    self._send(p, b)
+                    self._send(pub, b)
+                partners = {n.strip().lower() for r in (p.get("runs") or []) for n in r.get("players") or []}
+                partners |= {n.strip().lower() for n in p.get("players") or []}
                 with self.lock:
-                    known = {f.get("ip") for f in self.friends.values() if f.get("ip")}
-                for ip in known - mine:
-                    self._send(p, ip)
+                    known = [(f.get("ip"), (f.get("name") or "").strip().lower()) for f in self.friends.values()
+                             if f.get("ip")]
+                for ip, nm in known:
+                    if ip not in mine:
+                        self._send(p if nm in partners else pub, ip)
                 self._send_invites(p)
             time.sleep(EVERY)
 
@@ -155,7 +162,11 @@ class Freunde:
             kind = m.get("t")
             with self.lock:
                 if kind == "p":
-                    self.peers[fid] = dict(m, ip=ip, seen=now)
+                    old = self.peers.get(fid) or {}
+                    if m.get("min") and not old.get("min") and now - old.get("full_t", 0) < 15:
+                        self.peers[fid] = dict(old, name=m.get("name"), ip=ip, seen=now)   # Details behalten
+                    else:
+                        self.peers[fid] = dict(m, ip=ip, seen=now, full_t=now if not m.get("min") else 0)
                     f = self.friends.get(fid)
                     name = str(m.get("name") or "")[:24]
                     if not f or f.get("ip") != ip or f.get("name") != name or now - f.get("seen", 0) > 60:

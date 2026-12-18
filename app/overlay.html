@@ -67,6 +67,9 @@ img.sm{width:36px;height:36px;image-rendering:pixelated;object-fit:contain}
 .info .over{color:#ffb3a8}
 </style></head><body><div id="root"></div>
 <script>
+const _UC=new URLSearchParams(location.search).get('code');if(_UC!=null)try{localStorage.setItem('sl_code',JSON.stringify(_UC))}catch(e){}
+{const _f=window.fetch;window.fetch=(u,o)=>{if(typeof u==='string'&&u.startsWith('/api/')){o=Object.assign({},o||{});let c='';try{c=JSON.parse(localStorage.getItem('sl_code')||'""')}catch(e){}o.headers=Object.assign({},o.headers||{},{'X-Code':c})}return _f(u,o)}}
+
 const Q=new URLSearchParams(location.search);
 const PART=Q.get('part')||'team',ME=(Q.get('me')||'').toLowerCase(),VERT=Q.get('layout')==='vertical',BOX=Q.get('box')!=='0';
 let G={species:[]},S=null;const START=Date.now()/1000;

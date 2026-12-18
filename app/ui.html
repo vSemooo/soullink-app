@@ -218,6 +218,8 @@ table.stats tr.sum td{color:var(--mute)}
 .view .top .logo{flex:1 1 100%;font-size:17px}
 .view #runchip{white-space:normal}.view .top [data-dlg=rules]{margin-left:auto}
 .view .vsel a{color:var(--ink)}.view .vsel{color:var(--warn,#e0b44c);font-weight:600}.vcur{background:rgba(255,255,255,.04);border-radius:8px}.vtag{font-size:11px;padding:1px 7px;border-radius:9px;background:rgba(120,170,255,.18);color:var(--ink);margin-left:6px}
+.prow{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid rgba(255,255,255,.06)}.prow:first-child{border-top:0}.prow b{min-width:90px}.pic{width:18px;text-align:center}
+.pchoice{background:rgba(255,255,255,.04);border-radius:10px;padding:12px}
 .view #viewchip{flex:1 1 100%;background:none;padding:0;color:var(--mute);font-size:11.5px;order:9}
 .view nav .cnt{display:none!important}
 .view main select,.view main input[type=search],.view main input[type=text],.view main input[type=password],.view [data-act],.view [data-pr],.view [data-startch],.view [data-tutdone],.view [data-dead],.view [data-run],.view [data-runfile],.view [data-reroll],.view [data-promote],.view [data-fill],.view [data-clear],.view [data-dump],.view [data-move],.view [data-copy],.view .here{display:none!important}
@@ -269,6 +271,9 @@ table.stats tr.sum td{color:var(--mute)}
  <p id="newruntxt" style="font-size:13px;line-height:1.5;margin-bottom:14px"></p>
  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-dlg="">Abbrechen</button><button class="btn pri" data-run="new">Ja, neuen Run starten</button></div></div></div>
 <script>
+const _UC=new URLSearchParams(location.search).get('code');if(_UC!=null)try{localStorage.setItem('sl_code',JSON.stringify(_UC))}catch(e){}
+{const _f=window.fetch;window.fetch=(u,o)=>{if(typeof u==='string'&&u.startsWith('/api/')){o=Object.assign({},o||{});let c='';try{c=JSON.parse(localStorage.getItem('sl_code')||'""')}catch(e){}o.headers=Object.assign({},o.headers||{},{'X-Code':c})}return _f(u,o)}}
+
 {
 const $=id=>document.getElementById(id);
 const VIEW=!!window.SL_VIEW;if(VIEW)document.documentElement.classList.add('view');
@@ -341,6 +346,10 @@ function renderTop(){
 
 /* ---------- Meldungen ---------- */
 function alertsHtml(){let h='';
+  if(!VIEW&&(S.gate_wait||[]).length)h+=`<div class="al q"><span><b>Warte auf ${S.gate_wait.map(esc).join(' und ')}</b> – der Tracker zählt erst, wenn ihr beide verbunden seid.</span></div>`;
+  else if(!VIEW&&(S.offline||[]).length)h+=`<div class="al bad"><span><b>${S.offline.map(esc).join(' und ')} ${S.offline.length>1?'sind':'ist'} nicht verbunden</b> – nicht weiterspielen, bis ${S.offline.length>1?'sie':'er'} wieder da ${S.offline.length>1?'sind':'ist'}.</span></div>`;
+  {const vs=Object.entries(S.versions||{}).filter(([n,v])=>S.app_version&&S.app_version!=='dev'&&v!=='dev'&&v!==S.app_version);
+   if(!VIEW&&vs.length)h+=`<div class="al q"><span><b>Unterschiedliche Versionen:</b> ${vs.map(([n,v])=>esc(n)+' hat '+esc(v)).join(', ')}, der Host hat ${esc(S.app_version)} – bitte beide updaten.</span></div>`}
   if((S.waiting||[]).length){const w=S.waiting.map(esc).join(' und ');h+=`<div class="al q"><span><b>Neuer Run:</b> Warte auf ${w} – die neue ROM wird geladen. Bis dahin zählt von ${w} nichts.</span></div>`}
   if(S.new_save){const n=esc(S.new_save.name);
     h+=`<div class="al q"><span><b>Neuer Spielstand bei ${n} erkannt</b> (andere Trainer-ID als in diesem Run). Bis du entscheidest, trägt der Tracker für ${n} nichts ein.</span>
@@ -715,7 +724,31 @@ function renderJoin(){let h='';const q=S.join_request,pn=Object.values(S.players
     <button class="btn" data-jno="${esc(q.name)}">Ablehnen</button></span></div>`}
   else if(!S.solo&&ME&&pn.length>=2&&!pn.some(n=>n.toLowerCase()===ME)&&!RUNS.manage&&!VIEW)h=`<div class="jb"><span class="sub"><b>Du gehörst nicht zu diesem Run.</b><br>Er gehört ${esc(pn.join(' & '))}. Der Host bekommt eine Anfrage und kann zu eurem Run wechseln oder einen neuen starten – bitte kurz warten.</span></div>`;
   if($('joinbar').dataset.h!==h){$('joinbar').innerHTML=h;$('joinbar').dataset.h=h}}
-function render(){if(!S)return;buildColors();renderTop();showUpd();renderNav();renderJoin();
+/* ---------- Neuer Run: Bereit-Check ---------- */
+let PREP={},prepT=0;
+async function pollPrep(){clearTimeout(prepT);prepT=0;if(VIEW||!S||!S.pending){renderPending();return}
+  try{PREP=await (await fetch(BACK+'/api/prep',{cache:'no-store'})).json()}catch(e){PREP={}}
+  renderPending();prepT=setTimeout(()=>{LAST_ST='';load().then(pollPrep)},1500)}
+function renderPending(){let b=$('pendbox');const P=S&&S.pending;
+  if(!P||VIEW){if(b)b.remove();return}
+  if(!b){b=document.createElement('div');b.id='pendbox';b.className='modal';document.body.appendChild(b)}
+  const me=(ME||'').toLowerCase(),row=n=>{const k=n.toLowerCase(),mine=k===me,ok=P.ready[k],er=P.err[k];
+    const msg=mine&&PREP.msg?PREP.msg:ok?'bereit':er?er:'lädt neue ROM …';
+    return `<div class="prow"><span class="pic">${ok?'<span style="color:var(--ok)">✓</span>':er?'⚠':'⏳'}</span><b>${esc(n)}</b><span class="sub">${esc(msg)}</span></div>`};
+  const ch=PREP.state==='choice'||PREP.state==='error';
+  const html=`<div class="dlg" role="dialog" aria-modal="true"><h3>Neuer Run – ROM vorbereiten</h3>
+    <div class="sub">Run ${(RUNS.current||{}).nr||P.nr-1} bleibt unverändert, bis alle bereit sind. Bis dahin zählt nichts. Neuer Run: Run ${P.nr}.</div>
+    <div style="margin:12px 0">${(P.names||[]).map(row).join('')}</div>
+    ${ch?`<div class="pchoice"><div class="sub" style="margin-bottom:8px">${PREP.state==='error'?'Laden ging nicht: '+esc(PREP.msg||''):'Keine freie ROM im Vorrat.'}</div>
+      <button class="btn pri" data-prep="rand">Neue ROM randomisieren</button> <button class="btn" data-prep="pick">Andere ROM-Datei wählen</button>${PREP.state==='error'?' <button class="btn" data-prep="retry">Nochmal versuchen</button>':''}</div>`:''}
+    <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn" data-prep="cancel">Abbrechen</button></div></div>`;
+  if(b.dataset.h!==html){b.innerHTML=html;b.dataset.h=html}b.hidden=false}
+document.addEventListener('click',async e=>{const t=e.target.closest('[data-prep]');if(!t)return;const a=t.dataset.prep;
+  if(a==='cancel'){await runPost('/api/run_cancel',{});LAST_ST='';load();return}
+  let body={act:a};
+  if(a==='pick'){try{const r=await (await fetch(BACK+'/api/emu_rom_pick',{method:'POST',body:JSON.stringify({game:S.game,key:''})})).json();if(!r.path)return;body.path=r.path}catch(e){return}}
+  try{await fetch(BACK+'/api/prep',{method:'POST',body:JSON.stringify(body)})}catch(e){}pollPrep()});
+function render(){if(!S)return;buildColors();renderTop();showUpd();renderNav();renderJoin();if(S.pending&&!prepT)pollPrep();else if(!S.pending)renderPending();
   const ae=document.activeElement;const busySel=ae&&$('main').contains(ae)&&(ae.tagName==='SELECT'||ae.id==='dumpnote'||ae.id==='onl_tok');
   if(!busySel)({team:renderTeam,gebiete:renderGebiete,box:renderBox,friedhof:renderFriedhof,details:renderDetails,typen:renderTypen,run:renderRun}[page]||renderTeam)();
   renderAside();
@@ -724,7 +757,9 @@ function render(){if(!S)return;buildColors();renderTop();showUpd();renderNav();r
 let busy=false;
 let LAST_ST='',LAST_R=0;if(VIEW)setInterval(()=>{if(S)renderTop()},30000);
 async function load(){if(busy)return;busy=true;
-  try{const tx=await (await fetch('/api/state',{cache:'no-store'})).text();if(tx===LAST_ST&&(VIEW||Date.now()-LAST_R<5000)){busy=false;return}LAST_ST=tx;LAST_R=Date.now();S=JSON.parse(tx);render()}catch(e){$('emuchip').innerHTML='<span class="dot bad"></span>Host nicht erreichbar'}
+  try{const rs=await fetch('/api/state',{cache:'no-store'});
+    if(rs.status===401){busy=false;const c=prompt('Dieser Tracker ist geschützt. Raum-Code eingeben:');if(c!=null){store.set('sl_code',c);LAST_ST=''}return}
+    const tx=await rs.text();if(tx===LAST_ST&&(VIEW||Date.now()-LAST_R<5000)){busy=false;return}LAST_ST=tx;LAST_R=Date.now();S=JSON.parse(tx);render()}catch(e){$('emuchip').innerHTML='<span class="dot bad"></span>Host nicht erreichbar'}
   busy=false}
 let LAST_RU='';async function loadRuns(){try{const tx=await (await fetch('/api/runs',{cache:'no-store'})).text();if(tx===LAST_RU)return;LAST_RU=tx;RUNS=JSON.parse(tx);if(S)render()}catch(e){}}
 async function loadG(){try{G=await (await fetch('/api/gamedata')).json()}catch(e){}}
@@ -746,10 +781,7 @@ document.addEventListener('click',ev=>{
   if(ds.jswitch){runPost('/api/run_restore',{file:ds.jswitch});return}
   if(ds.jno){fetch('/api/join_no',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:store.get('sl_code',''),name:ds.jno})}).then(()=>{LAST_ST='';load()});return}
   if(ds.run==='new'||ds.jnew)(async()=>{await runPost('/api/run_new',{});if(runMsg)return;
-    if(!RUNS.manage){runMsg='Neuer Run gestartet – deine App lädt gleich die neue ROM.';render();return}
-    try{runMsg='Neue ROM wird geladen …';render();const j=await (await fetch(BACK+'/api/run_switch',{method:'POST',body:'{}'})).json();
-      if(j.randomize){location.href=BACK+'/?randomize=1';return}
-      runMsg=j.error?('Neue ROM: '+j.error):j.info||'';render()}catch(e){runMsg='';render()}})();
+    LAST_ST='';load();pollPrep()})();
   else if(ds.runfile)runPost('/api/run_restore',{file:ds.runfile});
   else if(ds.badge){const [k,n]=ds.badge.split('|');post({type:'badges',slot:k,n:+n})}
   else if(ds.vio){openVio=openVio===ds.vio?null:ds.vio;render()}

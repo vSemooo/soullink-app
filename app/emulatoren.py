@@ -726,6 +726,7 @@ def swap_rom(game, rom, new_run=False, run_nr=None):
             if not ok:
                 return False, f"Spielstand ließ sich nicht tauschen: {info}"
             return launch(game, rom, force=True)
+        pids = _emu_pids(con)                              # Fenster noch offen? dann ROM darin laden
     if not pids:
         return launch(game, rom)
     if os.name == "nt":
