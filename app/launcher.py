@@ -198,6 +198,10 @@ def _rom_key(game, mode, run_summary):
     return emulatoren.rom_key(game, mode, nr)
 
 
+class _Deferred(Exception):
+    """Start ohne Emulator: die ROM wird erst randomisiert (switch_rom startet ihn danach)."""
+
+
 PURGE = []          # Game-Over-Runs, die nach dem Laden der neuen ROM in den Papierkorb sollen
 
 
@@ -817,9 +821,21 @@ class Handler(BaseHTTPRequestHandler):
                                        runs.summary(s.store.run.s) if s and s.store else None)
                     except Exception:
                         key = body.get("rom_key")
-                    if cfg.get("mode") == "join" and body.get("rc") in ("cur", "free") and key and \
-                            emulatoren.get_rom(key) and os.path.isfile(emulatoren.get_rom(key)):
-                        rom = emulatoren.get_rom(key)            # dieser Host-Run hat schon eine ROM -> die nehmen
+                    if cfg.get("mode") == "join" and body.get("rc") in ("cur", "free") and key:
+                        import rombib
+                        kr = emulatoren.get_rom(key)
+                        if kr and os.path.isfile(kr):
+                            rom = kr                             # dieser Host-Run hat schon eine ROM -> die nehmen
+                        elif rom and any(rombib_same(p, rom) and k != key and not k.endswith("|0")
+                                         for k, p in (emulatoren.load().get("roms") or {}).items()):
+                            # vorgeschlagen war die ROM eines anderen Runs (Host hat inzwischen neu angefangen)
+                            rom = rombib.choices(cfg["game"], key).get("next_free") or ""
+                            if rom:
+                                log(f"Neuer Run beim Host – nehme die freie ROM {os.path.basename(rom)}.")
+                            else:
+                                log("Neuer Run beim Host – keine freie ROM, es wird randomisiert.")
+                                threading.Thread(target=lambda: switch_rom(auto_randomize=True), daemon=True).start()
+                                body["launch"] = False
                     fresh_rom = bool(rom and key and not rombib_same(emulatoren.get_rom(key), rom))
                     if rom and key:
                         emulatoren.set_rom(key, rom)
@@ -838,10 +854,14 @@ class Handler(BaseHTTPRequestHandler):
                             log(f"3DS-Spielstand ließ sich nicht tauschen: {where}")
                         elif where:
                             log(where)
+                    if not body.get("launch"):
+                        raise _Deferred()
                     ok, info = emulatoren.launch(cfg["game"], rom, force=fresh_rom)
                     log(f"Emulator: {info}" if info else f"Emulator gestartet: {os.path.basename(rom) or 'ohne ROM'}")
                     if ok and cfg.get("mode") == "join" and s and getattr(s, "_host_run", None) and run_nr:
                         s.set_rom_run(s._host_run)               # geladene ROM gehört zum aktuellen Host-Run
+                except _Deferred:
+                    info = "Neue ROM wird randomisiert – der Emulator startet danach."
                 except Exception as e:
                     info = f"Emulator konnte nicht gestartet werden: {e}"
                     log(info)

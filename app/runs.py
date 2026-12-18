@@ -264,6 +264,11 @@ def new_run(app_dir, cfg, store=None):
         if cfg.get("game"):
             ns["game"] = cfg["game"]
         store.replace_state(ns)
+        with store.lock:                       # Nummer sofort vergeben – der Mitspieler braucht sie für seine ROM
+            try:
+                ensure_numbers(app_dir, store.run.s)
+            except Exception:
+                pass
     else:
         name = _archive(app_dir, cfg)
     return name

@@ -85,11 +85,26 @@ def get_rom(key):
     return (load().get("roms") or {}).get(key, "")
 
 
+def _same_path(a, b):
+    try:
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+    except Exception:
+        return False
+
+
 def set_rom(key, path):
+    """ROM einem Run zuordnen. Eine ROM gehört immer nur zu genau einem Run: war sie vorher woanders
+    eingetragen, wird sie dort ausgetragen (und das im Protokoll gemeldet)."""
     with _LOCK:
         c = load()
         c.setdefault("roms", {})
         if path:
+            for k, p in list(c["roms"].items()):
+                if k != key and p and _same_path(p, path):
+                    c["roms"].pop(k)
+                    if not k.endswith("|0"):
+                        _log(f"ROM {os.path.basename(path)} gehörte zu {k.replace('|', ' / ')} – jetzt zu "
+                             f"{key.replace('|', ' / ')}.")
             c["roms"][key] = path
             c["letzter_ordner"] = os.path.dirname(path)
         else:
