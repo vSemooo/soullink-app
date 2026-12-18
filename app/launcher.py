@@ -553,6 +553,16 @@ def start_friends():
     return FR
 
 
+def _fix_launch_pref():
+    """Bis 0.8.26 wurde „Emulator mit starten“ ausgeschaltet gespeichert, wenn der Emulator beim Start noch nicht
+    gefunden war. Einmalig wieder einschalten."""
+    cfg = sl.load_settings()
+    if not cfg.get("launch_fix_0827"):
+        cfg["launch_fix_0827"] = True
+        cfg["launch_emu"] = True
+        sl.save_settings(cfg)
+
+
 def public_settings(cfg):
     return {k: cfg.get(k, "") for k in ("mode", "name", "code", "host", "port", "rom_name", "autostart", "values", "game", "launch_emu")}
 
@@ -927,8 +937,8 @@ class Handler(BaseHTTPRequestHandler):
                 cfg["game"] = body["game"]
             if cfg.get("game") not in sl.GAMEDATAS:
                 return self._json({"error": "Bitte das Spiel auswählen."})
-            if "launch" in body:
-                cfg["launch_emu"] = bool(body["launch"])
+            if "launch_pref" in body:
+                cfg["launch_emu"] = bool(body["launch_pref"])     # nur der Haken selbst, nicht „Emulator gefunden?“
             for k in ("mode", "name", "code", "host", "autostart"):
                 if k in body:
                     cfg[k] = body[k]
@@ -1097,6 +1107,10 @@ def serve():
             except Exception as e:
                 log(f"Emulator konnte nicht gestartet werden: {e}")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        _fix_launch_pref()
+    except Exception:
+        pass
     try:
         start_friends()
     except Exception as e:

@@ -345,7 +345,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     if(r.error)return alertIn(r.error);RM.busy=true;RM.started=false;rmRender();setTimeout(rmPoll,800)}});
 function alertIn(t){const d=document.createElement('div');d.className='err';d.textContent=t;$('rmbody').appendChild(d)}
 async function doStart(rom){const b=$('start');b.disabled=true;
-  const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom,rc:'rand'})})).json();
+  const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,launch_pref:$('launch').checked,rom,rc:'rand'})})).json();
   b.disabled=false;if(r.error){$('rmodal').hidden=true;showErr(r.error)}else{afterStart();if(r.info)$('runinfo').textContent=r.info}poll()}
 function needNew(){if(!FRSEL||mode!=='host'||!S||!S.run||!S.run.created)return false;const pl=(S.run.players||[]).map(x=>x.toLowerCase()),me=$('name').value.trim().toLowerCase();
   return !pl.includes(FRSEL.name.toLowerCase())&&pl.some(x=>x!==me)}
@@ -538,13 +538,16 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
   else if(b.id==='open')openUi(S);
   else if(b.id==='quit'){try{await fetch('/api/quit',{method:'POST',body:'{}'})}catch(e){}$('runtitle').textContent='Tracker beendet – Fenster kann geschlossen werden.'}
   else if(b.id==='start'){showErr('');
+    if($('launch').checked&&!(ES[con]||{}).ok){b.disabled=true;$('runinfo').textContent='Suche Emulator …';
+      for(let i=0;i<40&&!(ES[con]||{}).ok;i++){if(i%10===0)loadEmus();await new Promise(r=>setTimeout(r,250))}b.disabled=false;
+      if(!(ES[con]||{}).ok)return showErr((ECON[con]||'Emulator')+' wurde nicht gefunden – unter „⚙ Emulatoren“ einrichten oder den Haken „Emulator mit starten“ abwählen.')}
     if(checkForm())await preStart();
     if($('launch').checked&&rcSel==='rand'&&(ES[con]||{}).ok){if(!checkForm())return;return openRand()}
     if(!con)return showErr('Bitte die Konsole wählen.');if(!game)return showErr('Bitte das Spiel wählen.');
     if(!mode)return showErr('Bitte Host, Beitreten oder Solo wählen.');if(!$('name').value.trim())return showErr('Bitte deinen Namen eingeben.');
     if(mode==='join'&&!$('host').value.trim())return showErr('Bitte die IP des Hosts eingeben.');
     b.disabled=true;
-    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom:$('launch').checked?chosenRom():'',rc:rcSel})})).json();
+    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,launch_pref:$('launch').checked,rom:$('launch').checked?chosenRom():'',rc:rcSel})})).json();
     b.disabled=false;if(r.error)showErr(r.error);else{afterStart();if(r.info)$('runinfo').textContent=r.info}poll()}});
 document.addEventListener('click',e=>{const a=e.target.closest('[data-openemu]');if(!a)return;e.preventDefault();$('emupanel').hidden=false;loadEmus();window.scrollTo({top:0,behavior:'smooth'})});
 $('name').addEventListener('input',stages);
