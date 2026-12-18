@@ -340,7 +340,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     if(r.error)return alertIn(r.error);RM.busy=true;RM.started=false;rmRender();setTimeout(rmPoll,800)}});
 function alertIn(t){const d=document.createElement('div');d.className='err';d.textContent=t;$('rmbody').appendChild(d)}
 async function doStart(rom){const b=$('start');b.disabled=true;
-  const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom})})).json();
+  const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom,rc:'rand'})})).json();
   b.disabled=false;if(r.error){$('rmodal').hidden=true;showErr(r.error)}else{afterStart();if(r.info)$('runinfo').textContent=r.info}poll()}
 function needNew(){if(!FRSEL||mode!=='host'||!S||!S.run||!S.run.created)return false;const pl=(S.run.players||[]).map(x=>x.toLowerCase()),me=$('name').value.trim().toLowerCase();
   return !pl.includes(FRSEL.name.toLowerCase())&&pl.some(x=>x!==me)}
@@ -454,7 +454,10 @@ async function acceptInv(q){await fetch('/api/friend',{method:'POST',body:JSON.s
   FRSEL={id:q.id,name:q.name};setMode('join');$('host').value=q.ip||'';$('code').value=q.code||'';JPORT=q.port||0;
   con=CON_OF[q.game]||null;game=q.game||null;renderConsoles();renderGames();renderFriends();
   if(!con||!game){showErr('Die Einladung enthält kein Spiel.');return}
-  go(4);await loadRun();if($('launch').checked){rcFor='';await loadChoices(true)}
+  go(4);await loadRun();
+  if($('launch').checked){for(let i=0;i<40&&!Object.keys(ES).length;i++){if(i%10===0)loadEmus();await new Promise(r=>setTimeout(r,250))}
+    rcFor='';await loadChoices(true)}
+  if($('launch').checked&&!(ES[con]||{}).ok)showErr((ECON[con]||'Emulator')+' ist nicht eingerichtet – unter „Emulatoren“ einrichten, dann „Verbinden“ drücken.');
   $('start').click()}
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.fplay){const f=(FD.friends||[]).find(x=>x.id===d.fplay);if(!f)return;FRMSG='';
@@ -514,7 +517,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
     if(!mode)return showErr('Bitte Host, Beitreten oder Solo wählen.');if(!$('name').value.trim())return showErr('Bitte deinen Namen eingeben.');
     if(mode==='join'&&!$('host').value.trim())return showErr('Bitte die IP des Hosts eingeben.');
     b.disabled=true;
-    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom:$('launch').checked?chosenRom():''})})).json();
+    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,rom:$('launch').checked?chosenRom():'',rc:rcSel})})).json();
     b.disabled=false;if(r.error)showErr(r.error);else{afterStart();if(r.info)$('runinfo').textContent=r.info}poll()}});
 document.addEventListener('click',e=>{const a=e.target.closest('[data-openemu]');if(!a)return;e.preventDefault();$('emupanel').hidden=false;loadEmus();window.scrollTo({top:0,behavior:'smooth'})});
 $('name').addEventListener('input',stages);

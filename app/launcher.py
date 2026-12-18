@@ -182,7 +182,10 @@ def _rom_key(game, mode, run_summary):
     nr = (run_summary or {}).get("nr")
     if mode == "join":
         s = STATE["session"]
-        nr = getattr(s, "host_run_nr", None) or 0      # Runs zählt der Host – seine Nummer gilt
+        nr = getattr(s, "host_run_nr", None)           # Runs zählt der Host – seine Nummer gilt
+        if not nr:                                     # noch nicht verbunden: zuletzt beim Host gesehene Nummer
+            c = sl.load_settings()
+            nr = (c.get("host_runs_nr") or {}).get(f"{(c.get('host') or '').strip()}|{game}") or 0
         if nr and not emulatoren.get_rom(emulatoren.rom_key(game, mode, nr)) and \
                 emulatoren.get_rom(emulatoren.rom_key(game, mode, 0)):
             emulatoren.set_rom(emulatoren.rom_key(game, mode, nr), emulatoren.get_rom(emulatoren.rom_key(game, mode, 0)))
@@ -314,6 +317,9 @@ def _switch_rom(rom="", auto_randomize=False, existing_only=False):
 def _joiner_new_run(game):
     """Mitspieler: der Host hat einen neuen Run gestartet -> eigene neue ROM laden (ohne Vorrat: eine erzeugen)."""
     time.sleep(0.5)
+    s = STATE["session"]
+    if s and getattr(s, "starting", False):
+        return                     # das Startfenster lädt gerade ohnehin ROM + Spielstand des aktuellen Host-Runs
     res = switch_rom(auto_randomize=True)
     if res.get("error"):
         log(f"Neue ROM für den neuen Run: {res['error']}")
@@ -788,6 +794,18 @@ class Handler(BaseHTTPRequestHandler):
             if err:
                 return self._json({"error": err})
             info = ""
+            s = STATE["session"]
+            if cfg.get("mode") == "join" and s:
+                # erst beim Host nachfragen, welcher Run läuft – dann passende ROM + Spielstand, dann Emulator
+                s.starting = True
+                for _ in range(60):
+                    if getattr(s, "host_run_nr", None):
+                        break
+                    time.sleep(0.1)
+                if getattr(s, "host_run_nr", None):
+                    log(f"Host spielt Run {s.host_run_nr}.")
+                else:
+                    log("Host hat noch nicht geantwortet – Emulator startet mit der zuletzt bekannten Run-Nummer.")
             if body.get("launch"):
                 try:
                     import emulatoren
@@ -799,6 +817,9 @@ class Handler(BaseHTTPRequestHandler):
                                        runs.summary(s.store.run.s) if s and s.store else None)
                     except Exception:
                         key = body.get("rom_key")
+                    if cfg.get("mode") == "join" and body.get("rc") in ("cur", "free") and key and \
+                            emulatoren.get_rom(key) and os.path.isfile(emulatoren.get_rom(key)):
+                        rom = emulatoren.get_rom(key)            # dieser Host-Run hat schon eine ROM -> die nehmen
                     fresh_rom = bool(rom and key and not rombib_same(emulatoren.get_rom(key), rom))
                     if rom and key:
                         emulatoren.set_rom(key, rom)
@@ -818,11 +839,14 @@ class Handler(BaseHTTPRequestHandler):
                         elif where:
                             log(where)
                     ok, info = emulatoren.launch(cfg["game"], rom, force=fresh_rom)
-                    if not ok:
-                        log(f"Emulator: {info}")
+                    log(f"Emulator: {info}" if info else f"Emulator gestartet: {os.path.basename(rom) or 'ohne ROM'}")
+                    if ok and cfg.get("mode") == "join" and s and getattr(s, "_host_run", None) and run_nr:
+                        s.set_rom_run(s._host_run)               # geladene ROM gehört zum aktuellen Host-Run
                 except Exception as e:
                     info = f"Emulator konnte nicht gestartet werden: {e}"
                     log(info)
+            if s is not None:
+                s.starting = False
             if PURGE:
                 threading.Thread(target=lambda: (time.sleep(5), purge_pending()), daemon=True).start()
             return self._json({"ok": True, "info": info})

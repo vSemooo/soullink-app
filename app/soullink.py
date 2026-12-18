@@ -1092,6 +1092,8 @@ class Session:
         self.rom_run = rc
         c = load_settings()
         c.setdefault("host_runs_seen", {})[self._seen_key()] = rc
+        if getattr(self, "host_run_nr", None):
+            c.setdefault("host_runs_nr", {})[self._seen_key()] = self.host_run_nr
         save_settings(c)
 
     def _host_run_seen(self, resp):
