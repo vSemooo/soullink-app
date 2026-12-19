@@ -50,6 +50,7 @@ h2.sec:first-child{margin-top:0}
 /* Meldungen */
 .alerts{display:grid;gap:8px;margin-bottom:14px}
 .alerts:empty{display:none}
+.al.ok{background:#16261b;border-color:#2f6b3f}
 .al{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:11px 14px;border-radius:12px;background:#1d1a10;border:1px solid #5a4a12;font-size:13px}
 .al.q{background:#141c30;border-color:#2c3f6b}.al.bad{background:var(--badd);border-color:#6b2433}
 .al span{flex:1 1 260px}
@@ -347,6 +348,12 @@ function renderTop(){
 
 /* ---------- Meldungen ---------- */
 function alertsHtml(){let h='';
+  if(S.done)h+=`<div class="al ok"><span><b>🏆 Run ${esc((RUNS.current||{}).nr||'')} geschafft!</b> Glückwunsch – der Run ist abgeschlossen. Ab jetzt zählt nichts mehr.</span>${VIEW?'':'<button class="btn pri" data-dlg="newrun">Neuer Run</button>'}</div>`;
+  else if(!VIEW&&S.done_req){const mine=(S.done_req.ok||[]).includes((ME||'').toLowerCase());
+    const wait=Object.values(S.players||{}).map(p=>p&&p.name).filter(n=>n&&!(S.done_req.ok||[]).includes(n.toLowerCase()));
+    h+=mine?`<div class="al ok"><span><b>🏆 Run abschließen:</b> Warte auf ${esc(wait.join(' und '))} …</span><button class="btn" data-done="no">Zurücknehmen</button></div>`
+      :`<div class="al ok"><span><b>🏆 ${esc(S.done_req.by)} will den Run als geschafft markieren.</b></span><button class="btn pri" data-done="yes">Bestätigen</button> <button class="btn" data-done="no">Noch nicht</button></div>`}
+  else if(!VIEW&&S.champ_all)h+=`<div class="al ok"><span><b>🏆 Champ besiegt!</b> Run als geschafft markieren?</span><button class="btn pri" data-done="yes">Ja, geschafft</button></div>`;
   if(!VIEW&&(S.gate_wait||[]).length)h+=`<div class="al q"><span><b>Warte auf ${S.gate_wait.map(esc).join(' und ')}</b> – der Tracker zählt erst, wenn ihr beide verbunden seid.</span></div>`;
   else if(!VIEW&&(S.offline||[]).length)h+=`<div class="al bad"><span><b>${S.offline.map(esc).join(' und ')} ${S.offline.length>1?'sind':'ist'} nicht verbunden</b> – nicht weiterspielen, bis ${S.offline.length>1?'sie':'er'} wieder da ${S.offline.length>1?'sind':'ist'}.</span></div>`;
   {const vs=Object.entries(S.versions||{}).filter(([n,v])=>S.app_version&&S.app_version!=='dev'&&v!=='dev'&&v!==S.app_version);
@@ -636,7 +643,7 @@ function renderDetails(){const ks=SLOTS().filter(k=>S.players[k]);
 
 /* ---------- Run ---------- */
 function fmtT(t){if(!t)return'–';const d=new Date(t*1000);return d.toLocaleDateString('de-DE')+' '+d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}
-function runLine(r){return `${esc(r.solo?'Nuzlocke':'Soul Link')} · Pokémon ${esc(r.game)} · ${esc(r.players.join(' & ')||'noch kein Spieler')} · ${r.paare} ${r.solo?'gefangen':'Paare'} · ${r.tote} Tote${r.gameover?' · Game Over':''}`}
+function runLine(r){return `${esc(r.solo?'Nuzlocke':'Soul Link')} · Pokémon ${esc(r.game)} · ${esc(r.players.join(' & ')||'noch kein Spieler')} · ${r.paare} ${r.solo?'gefangen':'Paare'} · ${r.tote} Tote${r.gameover?' · Game Over':''}${r.done?' · 🏆 Geschafft':''}`}
 function renderRunView(R){const sel=window.SL_SEL||'',A=R.archived||[];
   const line=(r,on,gf,lbl)=>`<div class="runline${on?' vcur':''}"><span><b>Run ${r.nr||'?'}</b>${on?' <span class="vtag">wird angezeigt</span>':''}<br><span class="sub">${runLine(r)} · ${fmtT(r.created)}</span></span>${on?'':`<button class="btn" data-vpick="${esc(gf)}">${lbl}</button>`}</div>`;
   let h=`<h2 class="sec"><span>Aktueller Run</span></h2><div class="card">${R.current?line(R.current,!sel,'','Ansehen'):'<span class="sub">Lädt …</span>'}</div>`;
@@ -647,6 +654,7 @@ function renderRunView(R){const sel=window.SL_SEL||'',A=R.archived||[];
 function renderRun(){const R=RUNS;
   if(VIEW)return renderRunView(R);
   let h=`<h2 class="sec"><span>Aktueller Run</span></h2><div class="card">${R.current?`<div style="font-size:16px;font-weight:700">Run ${R.current.nr||'?'}</div><div class="sub" style="margin-top:4px">${runLine(R.current)} · angelegt ${fmtT(R.current.created)}</div>`:'<span class="sub">Lädt …</span>'}
+    ${VIEW||S.done?'':'<div style="margin-top:10px"><button class="btn" data-done="yes">🏆 Run als geschafft markieren</button>'+(S.solo?'':' <span class="sub">Beide müssen bestätigen.</span>')+'</div>'}
     ${VIEW?'':R.manage?'<div style="margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center"><button class="btn pri" data-dlg="newrun">Neuen Run starten</button><label class="check" style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="delgo"'+(R.del_gameover?' checked':'')+'> Game-Over-Runs beim nächsten „Neuer Run“ in den Papierkorb (Tracker-Daten, ROM, 3DS-Spielstand)</label></div>':canNew()?'<div style="margin-top:12px"><button class="btn pri" data-dlg="newrun">Neuen Run starten</button><div class="sub" style="margin-top:8px">Alte Runs zurückholen kann nur der Host.</div></div>':'<div class="sub" style="margin-top:10px">Runs wechseln kann nur der Host.</div>'}</div>`;
   if(!VIEW&&R.manage){if(!ONL&&!ONL_LOADING){ONL_LOADING=true;loadOnl()}
     const o=ONL||{};const ago=o.last?Math.round((Date.now()/1000-o.last)/60):null;
@@ -657,7 +665,7 @@ function renderRun(){const R=RUNS;
     ${o.error?`<span class="sub" style="color:var(--badt)">${esc(o.error)}</span>`:o.enabled&&ago!=null?`<span class="sub">Zuletzt hochgeladen ${ago<1?'gerade eben':'vor '+ago+' Min.'}</span>`:''}
     ${ONL_MSG?`<span class="sub">${esc(ONL_MSG)}</span>`:''}</div>`}
   if(R.manage){h+=`<h2 class="sec"><span>Alte Runs</span><span>${R.archived.length}</span></h2>`;
-    h+=R.archived.length?`<div class="card">${R.archived.map(r=>`<div class="runline"><span><b>Run ${r.nr||'?'}</b> <span class="sub">· ${runLine(r)} · ${fmtT(r.created)}</span></span><button class="btn" data-runfile="${esc(r.file)}">Wechseln</button></div>`).join('')}</div>`:'<div class="empty">Noch keine alten Runs.</div>'}
+    h+=R.archived.length?`<div class="card">${R.archived.map(r=>`<div class="runline"><span><b>Run ${r.nr||'?'}</b> <span class="sub">· ${runLine(r)} · ${fmtT(r.created)}</span></span>${r.done||r.gameover?'':`<button class="btn" data-runfile="${esc(r.file)}">Wechseln</button>`}</div>`).join('')}</div>`:'<div class="empty">Noch keine alten Runs.</div>'}
   if(!VIEW&&!S.solo)h+=`<h2 class="sec"><span>Raum-Code</span></h2><div class="card form"><span class="sub">Wird beim Start automatisch gesetzt. Nur ändern, wenn der Tracker „Falscher Raum-Code“ meldet.</span><input type="password" id="code" value="${esc(store.get('sl_code',''))}" autocomplete="off"></div>`;
   if(!VIEW){const nm=encodeURIComponent((S.players[SLOTS().find(k=>(S.players[k].name||'').toLowerCase()===ME)||'p1']||{}).name||'');
    const OV=[['links','PKMN DATA – Seelenband-Paare (2 Spalten)','190 × 560'],['tode','Todeszähler (du)','130 × 70'],['tode&slot=partner&align=right','Todeszähler (Partner)','130 × 70'],['orden','Orden-Leiste (mit &mode=rest nur die fehlenden)','680 × 90'],['info','CAP / RUN / BEST','270 × 250'],['team','Team mit Seelenband-Partnern','980 × 170 (waagerecht) · mit &layout=vertical: 290 × 820'],['enc','Begegnung: darf ich fangen?','520 × 110'],['stats','Orden, Level-Cap, Links, Tode','560 × 90'],['grave','Friedhof','600 × 200'],['events','Einblendungen (Tod, Shiny, Fang, Orden)','560 × 320']];
@@ -746,6 +754,8 @@ function renderPending(){let b=$('pendbox');const P=S&&S.pending;
       <button class="btn pri" data-prep="rand">Neue ROM randomisieren</button> <button class="btn" data-prep="pick">Andere ROM-Datei wählen</button>${PREP.state==='error'?' <button class="btn" data-prep="retry">Nochmal versuchen</button>':''}</div>`:''}
     <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn" data-prep="cancel">Abbrechen</button></div></div>`;
   if(b.dataset.h!==html){b.innerHTML=html;b.dataset.h=html}b.hidden=false}
+document.addEventListener('click',async e=>{const t=e.target.closest('[data-done]');if(!t||VIEW)return;
+  await runPost('/api/run_done',{act:t.dataset.done});LAST_ST='';load()});
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-prep]');if(!t)return;const a=t.dataset.prep;
   if(a==='cancel'){await runPost('/api/run_cancel',{});LAST_ST='';load();return}
   let body={act:a};

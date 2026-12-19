@@ -544,6 +544,7 @@ class RunStore:
         self.rom_runs = {}       # Mitspieler: name.lower() -> zu welchem Run (created) seine geladene ROM gehört
         self.switching = False   # Host lädt gerade die ROM für einen neuen Run
         self.pending = None      # „Neuer Run“ gedrückt, wartet bis alle ihre neue ROM geladen haben
+        self.done_req = None     # „Run geschafft“: wer hat schon bestätigt
         self.seen_at = {}        # name.lower() -> letztes Lebenszeichen
         self.versions = {}       # name.lower() -> App-Version
         self.gate_open = False   # zählt erst, wenn alle Spieler einmal gleichzeitig verbunden waren
@@ -590,6 +591,31 @@ class RunStore:
         if done:
             self.commit_pending()
         return {"ok": True}
+
+    def run_done(self, me, act):
+        """Run als geschafft markieren – erst wenn ALLE Spieler bestätigt haben."""
+        with self.lock:
+            if self.run.s.get("done"):
+                return {"ok": True}
+            names = self.players_now() or [me]
+            if act == "no":
+                if self.done_req:
+                    self.run.log(None, f"{me} will den Run noch nicht abschließen.")
+                self.done_req = None
+                return {"ok": True}
+            if me.lower() not in [n.lower() for n in names]:
+                return {"error": "Nur Spieler dieses Runs können ihn abschließen."}
+            if not self.done_req:
+                self.done_req = {"by": me, "ok": [], "t": time.time()}
+                self.run.log(None, f"{me} will Run {self.run.s.get('nr') or ''} als geschafft markieren.")
+            if me.lower() not in self.done_req["ok"]:
+                self.done_req["ok"].append(me.lower())
+            if all(n.lower() in self.done_req["ok"] for n in names):
+                self.run.s["done"] = {"t": time.time(), "by": names}
+                self.done_req = None
+                self.run.log(None, f"🏆 Run {self.run.s.get('nr') or ''} geschafft!")
+                self.save()
+            return {"ok": True}
 
     def cancel_pending(self, by=""):
         with self.lock:
@@ -662,7 +688,7 @@ class RunStore:
 
     def event(self, name, ev):
         with self.lock:
-            if not self._gate(name) or self.pending:
+            if not self._gate(name) or self.pending or self.run.s.get("done"):
                 if ev.get("kind") != "status":
                     return {}                    # noch nicht alle da / neuer Run wird vorbereitet
             g = ev.get("game")
@@ -792,6 +818,11 @@ class RunStore:
                     v["gate_wait"] = others or ["deinen Mitspieler"]
                 v["offline"] = [n for n in others if now - self.seen_at.get(n.lower(), 0) > 25]
             v["versions"] = dict(self.versions)
+            v["done"] = self.run.s.get("done")
+            if self.done_req:
+                v["done_req"] = dict(self.done_req)
+            pl = [p for p in self.run.s.get("players", {}).values() if p.get("name")]
+            v["champ_all"] = bool(pl) and all(p.get("champ") for p in pl)
             v["app_version"] = APP_VERSION
             cr = self.run.s.get("created")
             wait = [p.get("name") for p in self.run.s.get("players", {}).values()
@@ -1083,6 +1114,8 @@ def make_handler(store, code, run_ctx=None):
             elif self.path == "/api/run_ready":
                 self._json(store.mark_ready(str(body.get("me") or "")[:24], str(body.get("id") or ""),
                                             bool(body.get("ok", True)), str(body.get("err") or "")[:200]))
+            elif self.path == "/api/run_done":
+                self._json(store.run_done(str(body.get("me") or "")[:24], str(body.get("act") or "yes")))
             elif self.path == "/api/run_cancel":
                 store.cancel_pending(str(body.get("me") or "")[:24])
                 self._json({"ok": True})

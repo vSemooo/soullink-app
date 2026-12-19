@@ -177,7 +177,7 @@ def summary(state):
     return {"game": TITLES.get(state.get("game"), "Spiel noch offen"), "players": names, "paare": paare, "tote": tote,
             "solo": bool(state.get("solo")),
             "gebiete": len(state.get("areas", {})), "created": state.get("created"), "last": last,
-            "gameover": bool(state.get("gameover")), "nr": state.get("nr"),
+            "gameover": bool(state.get("gameover")), "nr": state.get("nr"), "done": bool(state.get("done")),
             "orden": max([p.get("badges") or 0 for p in state.get("players", {}).values()] or [0])}
 
 
@@ -281,6 +281,8 @@ def restore(app_dir, cfg, fn, store=None):
     st = load(path) if path else None
     if st is None:
         raise ValueError("Run nicht gefunden.")
+    if st.get("done"):
+        raise ValueError("Dieser Run ist geschafft und abgeschlossen – er kann nur noch angesehen werden.")
     if store is not None:
         with store.lock:
             old = store.run.s

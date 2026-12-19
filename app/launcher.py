@@ -511,12 +511,12 @@ def host_runs():
                 r = runs.current(sl.DATA_DIR, dict(cfg, mode="host", game=g))
         except Exception:
             r = None
-        if r and r.get("created") and r.get("players") and not r.get("gameover"):
+        if r and r.get("created") and r.get("players") and not r.get("gameover") and not r.get("done"):
             out.append({"nr": r.get("nr"), "game": g, "players": r["players"], "cur": True, "created": r.get("created"),
                         "last": r.get("last"), "orden": r.get("orden"), "tote": r.get("tote")})
     try:
         for r in runs.list_archived(sl.DATA_DIR):
-            if r.get("solo") or r.get("gameover") or not r.get("players"):
+            if r.get("solo") or r.get("gameover") or r.get("done") or not r.get("players"):
                 continue
             g = next((k for k, t in runs.TITLES.items() if t == r.get("game")), None)
             if g:
@@ -554,8 +554,11 @@ def _auto_ask(fid, name):
     s = STATE["session"]
     if not (s and s.mode == "host" and s.store is not None):
         return
+    want = ((FR.incoming.get(fid) or {}).get("run") or {}) if FR else {}
     with s.store.lock:
         players = [x.get("name", "").lower() for x in s.store.run.s.get("players", {}).values()]
+        if want.get("nr") and (want.get("nr") != s.store.run.s.get("nr") or want.get("game") != s.cfg.get("game")):
+            return                       # er will einen anderen Run – das entscheidet der Host im Startfenster
     if name.lower() in players or len(players) < 2:
         FR.answer(fid, True)
         FR.invite(fid)
@@ -934,7 +937,7 @@ class Handler(BaseHTTPRequestHandler):
             f = start_friends()
             fid, act = str(body.get("id", "")), body.get("act")
             if act == "ask":
-                return self._json({"ok": f.ask(fid)})
+                return self._json({"ok": f.ask(fid, body.get("run") if isinstance(body.get("run"), dict) else None)})
             if act == "invite":
                 f.invite(fid)
                 return self._json({"ok": True})

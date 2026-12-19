@@ -128,6 +128,7 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
 #invbox{position:fixed;right:18px;bottom:18px;width:min(380px,calc(100% - 36px));z-index:60;display:grid;gap:10px}
 .inv{background:var(--card);border:1px solid var(--red);border-radius:12px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
 .cont{border:1px solid var(--red);border-radius:12px;padding:14px 16px;margin-bottom:16px;background:var(--card)}
+.crow{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid #1e2333}.crow:first-of-type{border-top:0}
 .cont .k{font-size:11px;letter-spacing:1.1px;color:#7b84a0;font-weight:700}.cont .t{font-size:17px;font-weight:700;margin:2px 0}
 .cont .row2{display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:10px;flex-wrap:wrap}
 .inv .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
@@ -228,6 +229,7 @@ const GAMES={gba:[['e','Pokémon Smaragd','Hoenn · noch im Test','#2e8b57','Sm'
 let con=null,game=null,mode=null,built=false,EM={};
 let cur=1;const MODE_N={host:'Host',join:'Beitreten',solo:'Solo'};
 let FRSEL=null,JPORT=0,NEWRUN=false;   // NEWRUN: im Startfenster „Neuer Run“ gewählt (wird mit Bereit-Check angelegt)
+function _RC_reset(){rcFor='';RC=null}
 function wantNew(){return mode==='host'&&(NEWRUN||needNew())}          // gewählter Freund {id,name,run}; Port aus einer Einladung
 function who(){return !!mode&&!!$('name').value.trim()&&(mode!=='join'||!!$('host').value.trim())}
 function canGo(n){return n<=1||(n<=2&&who())||(n<=3&&who()&&!!con)||(n<=4&&who()&&!!con&&!!game)}
@@ -265,7 +267,7 @@ function setMode(m){mode=m;pressed('[data-mode]','mode',m);if(m==='solo')$('manu
 function showErr(t){$('err').hidden=!t;$('err').textContent=t||''}
 const CON_OF={e:'gba',fr:'gba',lg:'gba',hg:'ds',ss:'ds',platin:'ds',b2:'ds',x:'3ds',y:'3ds',or:'3ds',as:'3ds',us:'3ds',um:'3ds'};
 function fmt(t){if(!t)return '–';const d=new Date(t*1000);return d.toLocaleDateString('de-DE')+' '+d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}
-function runLine(r){return `${r.solo?'Nuzlocke':'Soul Link'} · ${esc(r.players.join(' & ')||'noch keine Spieler')} · ${r.paare} ${r.solo?'gefangen':'Paare'} · ${r.tote} Tote${r.gameover?' · Game Over':''}`}
+function runLine(r){return `${r.solo?'Nuzlocke':'Soul Link'} · ${esc(r.players.join(' & ')||'noch keine Spieler')} · ${r.paare} ${r.solo?'gefangen':'Paare'} · ${r.tote} Tote${r.gameover?' · Game Over':''}${r.done?' · 🏆 Geschafft':''}`}
 
 const ECON={gba:'mGBA',ds:'melonDS','3ds':'Azahar'};let ES={},romKey='';
 async function loadEmus(force){try{ES=await (await fetch(force?'/api/emu_rescan':'/api/emu_status',force?{method:'POST',body:'{}'}:{cache:'no-store'})).json();renderEmus();renderLaunch()}catch(e){}}
@@ -397,7 +399,7 @@ function renderRun(){if(!S)return;stages();const r=S.run;romKey=(S.rom_file||{})
   let h=r&&r.created?`<div class="runrow"><div><b>Run ${r.nr||'?'} wird fortgesetzt${FRSEL?' – mit '+esc(FRSEL.name):''}</b><div class="muted">${runLine(r)} · angelegt ${fmt(r.created)}</div></div>
     ${runAsk?`<span><button class="btn" data-run="no" type="button">Abbrechen</button> <button class="btn" data-run="new" type="button" style="border-color:var(--red)">Ja, neuer Run</button></span>`:'<button class="btn" data-run="ask" type="button">Neuer Run</button>'}</div>`
     :`<div class="muted">Neuer Run ${r&&r.nr?r.nr:''} wird beim Start angelegt.</div>`;
-  if(S.runs&&S.runs.length)h+=`<details style="margin-top:8px"><summary>Alte Runs (${S.runs.length})</summary>${S.runs.map(x=>`<div class="runrow"><div><b>Run ${x.nr||'?'}</b><div class="muted">${runLine(x)} · ${fmt(x.created)}</div></div><button class="btn" data-restore="${esc(x.file)}" type="button">Wiederherstellen</button></div>`).join('')}</details>`;
+  if(S.runs&&S.runs.length)h+=`<details style="margin-top:8px"><summary>Alte Runs (${S.runs.length})</summary>${S.runs.map(x=>`<div class="runrow"><div><b>Run ${x.nr||'?'}</b><div class="muted">${runLine(x)} · ${fmt(x.created)}</div></div>${x.done||x.gameover?'':`<button class="btn" data-restore="${esc(x.file)}" type="button">Wiederherstellen</button>`}</div>`).join('')}</details>`;
   setHTML($('runcard'),h)}
 async function loadRun(){if(!built)return;try{S=await (await fetch('/api/state?'+new URLSearchParams(Object.assign(mode?{mode}:{},game?{game}:{})),{cache:'no-store'})).json();renderRun()}catch(e){}}
 async function poll(){
@@ -444,21 +446,22 @@ function renderFriends(){const L=FD.friends||[],on=L.filter(f=>f.online).length,
   if(FRMSG)h+=`<div class="muted" style="margin-top:8px;color:var(--warn)">${esc(FRMSG)}</div>`;
   setHTML($('friends'),h);renderInv();renderCont();$('autoacc').checked=!!FD.auto}
 /* Weiterspielen: zuletzt gespielter gemeinsamer Run */
-function contRun(){const me=$('name').value.trim();if(!me)return null;const L=[];
-  for(const r of FD.mine||[]){const pt=(r.players||[]).filter(p=>!eqn(p,me));if(r.cur&&pt.length)L.push({...r,host:true,partner:pt[0]})}
-  for(const f of FD.friends||[])for(const r of f.runs||[])if(r.cur&&(r.players||[]).some(p=>eqn(p,me)))L.push({...r,host:false,partner:f.name,fid:f.id});
-  L.sort((a,b)=>(b.last||b.created||0)-(a.last||a.created||0));return L[0]||null}
-function renderCont(){const c=contRun(),el=$('contcard');if(!c){setHTML(el,'');return}
-  const f=(FD.friends||[]).find(x=>c.fid?x.id===c.fid:eqn(x.name,c.partner)),on=f&&f.online;
-  const w=WAIT&&f&&WAIT.id===f.id;
-  setHTML(el,`<div class="cont"><div class="k">WEITERSPIELEN</div><div class="t">Run ${c.nr||'?'} mit ${esc(c.partner)}</div>
-   <div class="muted">${esc(TT(c.game))} · ${c.orden||0} Orden · ${c.tote||0} Tote · zuletzt ${ago(c.last||c.created||0)}${c.host?'':' · '+esc(c.partner)+' hostet'}</div>
-   <div class="row2"><span class="muted"><span style="color:${on?'var(--ok)':'#556'}">●</span> ${esc(c.partner)} ist ${on?'online':'offline'}</span>
-   ${w?`<span class="muted">Warte auf ${esc(c.partner)} …</span>`:(c.host||on)?'<button class="btn pri" data-cont="1" type="button">Weiterspielen</button>':`<span class="muted">${esc(c.partner)} hostet – warte, bis er online ist</span>`}</div></div>`)}
-async function doCont(){const c=contRun();if(!c)return;showErr('');
+function contRuns(){const me=$('name').value.trim();if(!me)return [];const L=[];
+  for(const r of FD.mine||[]){const pt=(r.players||[]).filter(p=>!eqn(p,me));if(pt.length)L.push({...r,host:true,partner:pt[0]})}
+  for(const f of FD.friends||[])for(const r of f.runs||[])if((r.players||[]).some(p=>eqn(p,me)))L.push({...r,host:false,partner:f.name,fid:f.id});
+  L.sort((a,b)=>(b.last||b.created||0)-(a.last||a.created||0));return L.slice(0,6)}
+function contRun(){return contRuns()[0]||null}
+function renderCont(){const L=contRuns(),el=$('contcard');if(!L.length){setHTML(el,'');return}
+  const rows=L.map((c,i)=>{const f=(FD.friends||[]).find(x=>c.fid?x.id===c.fid:eqn(x.name,c.partner)),on=f&&f.online,w=WAIT&&f&&WAIT.id===f.id;
+    return `<div class="crow"><div style="flex:1;min-width:0"><b>Run ${c.nr||'?'} mit ${esc(c.partner)}</b>
+      <div class="muted">${esc(TT(c.game))} · ${c.orden||0} Orden · ${c.tote||0} Tote · zuletzt ${ago(c.last||c.created||0)}${c.host?'':' · '+esc(c.partner)+' hostet'} · <span style="color:${on?'var(--ok)':'#556'}">●</span> ${on?'online':'offline'}</div></div>
+      ${w?`<span class="muted">Warte auf ${esc(c.partner)} …</span>`:(c.host||on)?`<button class="btn${i?'':' pri'}" data-cont="${i}" type="button">Weiterspielen</button>`:`<span class="muted">wartet, bis ${esc(c.partner)} online ist</span>`}</div>`}).join('');
+  setHTML(el,`<div class="cont"><div class="k">WEITERSPIELEN</div>${rows}</div>`)}
+async function doCont(i){const c=contRuns()[+i||0];if(!c)return;showErr('');
   const f=(FD.friends||[]).find(x=>c.fid?x.id===c.fid:eqn(x.name,c.partner))||{id:'',name:c.partner};
-  if(!c.host){WAIT={id:f.id,name:f.name,t:Date.now()};await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'ask',id:f.id})});return renderFriends()}
-  FRSEL={id:f.id,name:f.name};JPORT=0;setMode('host');con=CON_OF[c.game];game=c.game;renderConsoles();renderGames();renderFriends();
+  if(!c.host){WAIT={id:f.id,name:f.name,t:Date.now()};await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'ask',id:f.id,run:{nr:c.nr,game:c.game,file:c.file}})});return renderFriends()}
+  FRSEL={id:f.id,name:f.name};JPORT=0;NEWRUN=false;setMode('host');con=CON_OF[c.game];game=c.game;renderConsoles();renderGames();renderFriends();
+  if(!c.cur){const j=await (await fetch('/api/restore_run',{method:'POST',body:JSON.stringify({mode:'host',game,file:c.file})})).json();if(j.error)return showErr(j.error);_RC_reset()}
   go(4);await loadRun();if($('launch').checked){for(let i=0;i<40&&!Object.keys(ES).length;i++){if(i%10===0)loadEmus();await new Promise(r=>setTimeout(r,250))}rcFor='';await loadChoices(true)}
   $('start').click()}
 function renderInv(){const I=(FD.incoming||[]).filter(q=>!(q.kind==='inv'&&WAIT&&WAIT.id===q.id));
@@ -494,14 +497,16 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     FRSEL={id:f.id,name:f.name};JPORT=0;setMode('host');showErr('');NEWRUN=true;
     con=null;game=null;renderConsoles();renderGames();renderFriends();go(2)}
   else if(d.fcancel){WAIT=null;renderFriends()}
-  else if(d.cont){doCont()}
+  else if(d.cont!=null){doCont(d.cont)}
   else if(d.fforget){await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'forget',id:d.fforget})});loadFriends()}
   else if(d.fno){await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'answer',id:d.fno,yes:false})});loadFriends()}
   else if(d.fyes){const q=(FD.incoming||[]).find(x=>x.id===d.fyes);if(!q)return;
     if(q.kind==='inv')return acceptInv(q);
     await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'answer',id:q.id,yes:true})});
-    const f=(FD.friends||[]).find(x=>x.id===q.id)||{id:q.id,name:q.name};const p=plan(f);
-    playAsHost(f,p.role==='host'?p:{run:null});loadFriends()}});
+    const f=(FD.friends||[]).find(x=>x.id===q.id)||{id:q.id,name:q.name};
+    const want=q.run&&(FD.mine||[]).find(r=>r.nr===q.run.nr&&r.game===q.run.game);
+    const p=want?{run:want}:plan(f);
+    playAsHost(f,p.role==='ask'?{run:null}:p);loadFriends()}});
 $('autoacc').addEventListener('change',e=>fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'auto',on:e.target.checked})}));
 let nmT=0;$('name').addEventListener('input',()=>{clearTimeout(nmT);nmT=setTimeout(()=>fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'name',name:$('name').value.trim()})}),600);renderFriends()});
 setInterval(loadFriends,2000);setTimeout(loadFriends,300);

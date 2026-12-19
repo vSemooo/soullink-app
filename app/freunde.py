@@ -199,14 +199,17 @@ class Freunde:
                     pass
 
     # ---------------------------------------------------------------- Aktionen der Oberfläche
-    def ask(self, fid):
+    def ask(self, fid, run=None):
         with self.lock:
             f = self.friends.get(fid) or {}
             self.asked[fid] = time.time()
             self.answers.pop(fid, None)
         p = self._presence()
         for _ in range(3):
-            self._send({"t": "ask", "id": self.me, "name": p.get("name"), "to": fid}, f.get("ip") or "255.255.255.255")
+            m = {"t": "ask", "id": self.me, "name": p.get("name"), "to": fid}
+            if run:
+                m["run"] = {k: run.get(k) for k in ("nr", "game", "file")}
+            self._send(m, f.get("ip") or "255.255.255.255")
         return bool(f.get("ip"))
 
     def invite(self, fid):
@@ -247,6 +250,6 @@ class Freunde:
             out.sort(key=lambda x: (not x["online"], -x["seen"], x["name"].lower()))
             inc = [{"id": k, "kind": v["kind"], "name": v["name"], "game": v.get("game"), "title": v.get("title"),
                     "nr": v.get("nr"), "code": v.get("code", ""), "port": v.get("port"), "ip": v.get("ip"),
-                    "players": v.get("players"), "t": v["t"]} for k, v in self.incoming.items()]
+                    "players": v.get("players"), "run": v.get("run"), "t": v["t"]} for k, v in self.incoming.items()]
             ans = [{"id": k, **v} for k, v in self.answers.items()]
         return {"me": self.me, "friends": out, "incoming": inc, "answers": ans, "error": self.error, "port": PORT}
