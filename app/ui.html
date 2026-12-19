@@ -70,7 +70,7 @@ h2.sec:first-child{margin-top:0}
 .badges button.bd{width:14px;height:14px;border-radius:50%;border:2px solid #3a4260;background:none;padding:0;cursor:pointer}
 .badges button.bd:hover{border-color:var(--gold)}.badges button.bd.g{background:var(--gold);border-color:var(--gold)}
 .badges button.bd.h,.badges span.h{background:linear-gradient(90deg,var(--gold) 50%,transparent 50%);border-color:var(--gold)}
-.duobar{display:flex;align-items:center;gap:18px;margin-bottom:14px;font-size:12px;color:var(--mute)}.duobar b{color:#fff;font-size:15px}
+.duobar{display:flex;flex-wrap:wrap;row-gap:4px;align-items:center;gap:18px;margin-bottom:14px;font-size:12px;color:var(--mute)}.duobar b{color:#fff;font-size:15px}
 .breg{display:flex;flex-direction:column;align-items:flex-start;gap:3px}.rtabs{display:flex;gap:2px}.rtab{font:inherit;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut,#8a93ad);background:none;border:0;padding:0 6px 0 0;cursor:pointer;opacity:.55}.rtab.on{opacity:1;color:var(--text,#e8ecf5)}.rtab:hover{opacity:1}
 .breg small{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut,#8a93ad)}
 .duobar .badges span,.duobar .badges button.bd{width:18px;height:18px}
@@ -218,6 +218,7 @@ table.stats tr.sum td{color:var(--mute)}
 .view .top .logo{flex:1 1 100%;font-size:17px}
 .view #runchip{white-space:normal}.view .top [data-dlg=rules]{margin-left:auto}
 .view .vsel a{color:var(--ink)}.view .vsel{color:var(--warn,#e0b44c);font-weight:600}.vcur{background:rgba(255,255,255,.04);border-radius:8px}.vtag{font-size:11px;padding:1px 7px;border-radius:9px;background:rgba(120,170,255,.18);color:var(--ink);margin-left:6px}
+.league{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%;margin-top:6px}.league span{font-size:12px;padding:3px 9px;border-radius:8px;background:rgba(255,255,255,.06);white-space:nowrap}.league em{font-style:normal;color:var(--mute,#8a93ad);margin-right:3px}
 .prow{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid rgba(255,255,255,.06)}.prow:first-child{border-top:0}.prow b{min-width:90px}.pic{width:18px;text-align:center}
 .pchoice{background:rgba(255,255,255,.04);border-radius:10px;padding:12px}
 .view #viewchip{flex:1 1 100%;background:none;padding:0;color:var(--mute);font-size:11.5px;order:9}
@@ -380,7 +381,7 @@ function playerCard(k){const p=S.players[k];
   const role=S.solo?'':k==='p1'?'Host':'Partner';
   return `<div class="pl"><h3><span class="dot ${dotCls(p)}"></span>${esc(p.name)} <small>${role}</small>
     ${v.length?`<button class="tag warn" data-vio="${k}">⚠ ${v.length===1?esc(v[0].t||v[0]):v.length+' Regelverstöße'}</button>`:`<span class="tag ok">Alles regelkonform</span>`}</h3>
-    <div class="stats">${S.solo?badges:''}${cap&&S.solo?`<span>Level-Cap <b>${esc(cap.rest)}/${esc(cap.cap)}</b></span>`:''}<span title="Gestorben bei ${esc(p.name)} (ohne Seelenband-Tode)">Tode <b>${p.deaths||0}</b></span></div>
+    <div class="stats">${S.solo?badges:''}${cap&&S.solo?`<span>Level-Cap <b>${esc(cap.rest)}/${esc(cap.cap)}</b></span>`:''}${S.solo?leagueHtml(cap):''}<span title="Gestorben bei ${esc(p.name)} (ohne Seelenband-Tode)">Tode <b>${p.deaths||0}</b></span></div>
     ${v.length>1||openVio===k?`<div class="vlist${openVio===k?' open':''}">${v.map(x=>`<div><b>${esc(x.t||x)}</b>${x.tip?` <em>→ ${esc(x.tip)}</em>`:''}</div>`).join('')}</div>`:''}
     ${p.challenge===false?`<div class="chal">⏳ Challenge startet ${['e','hg','ss'].includes(G.game)?'mit den ersten Pokébällen':'nach dem ersten Rivalenkampf'} <button class="btn" data-startch="${k}">Jetzt starten</button></div>`:''}
     ${p.tut===false?`<div class="chal">⏳ Fang-Tutorial noch nicht erkannt – wilde Begegnungen zählen noch nicht <button class="btn" data-tutdone="${k}">Tutorial erledigt</button></div>`:''}
@@ -409,6 +410,8 @@ function regBadges(cs,big){const auto=Math.max(...cs.map(hgReg));const r=HGVIEW?
   const tab=(i,t)=>`<button type="button" class="rtab${r===i?' on':''}" data-hgview="${i===auto?'auto':i}" title="${t}-Orden anzeigen">${t}</button>`;
   return `<div class="breg${big?' big':''}"><div class="rtabs">${tab(0,'Johto')}${tab(1,'Kanto')}</div><div class="badges">${cells}</div></div>`}
 function bimg(i,st){const b=BADGE_SET[G.game||'platin'];return b?`<img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/badges/${b[i]}.png" alt="${i+1}. Orden" loading="lazy">`:''}
+function leagueHtml(c){if(!c||!c.league)return '';
+  return `<div class="league" title="Level-Caps nach dem 8. Orden">${c.league.map(x=>`<span><em>${esc(x.t)}</em> Lv ${esc(x.lv)}</span>`).join('')}</div>`}
 function duoBar(){
   // Soul Link: Orden und Level-Cap einmal über beiden Spielern (Cap = der kleinere, halb = nur einer hat ihn)
   const ps=['p1','p2'].map(k=>S.players[k]).filter(p=>p&&p.cap);if(!ps.length)return '';
@@ -420,7 +423,7 @@ function duoBar(){
     const bi=BADGE_SET[G.game||'platin']?(cls==='g'?' bi':cls==='h'?' bi h':' bi m'):'';const im=bimg(i,!!cls);
     return manual?`<button class="bd ${cls}${bi}" data-badge="all|${i+1===lo&&lo===hi?i:i+1}" title="${esc(tip)} (klicken zum Eintragen)">${im}</button>`:`<span class="${cls}${bi}" title="${esc(tip)}">${im}</span>`}).join('');
   const bar=ps.every(p=>hgReg(p.cap)!=null)?regBadges(ps.map(p=>p.cap),true):`<div class="badges${manual?' man':''}">${dots}</div>`;
-  return `<div class="pl duobar">${bar}<span title="Ein Pokémon darf Lv. ${esc(cp.cap.cap)} haben, alle anderen höchstens Lv. ${esc(cp.cap.rest)}">Level-Cap <b>${esc(cp.cap.rest)}/${esc(cp.cap.cap)}</b></span><span class="sub">${esc(['hg','ss'].includes(G.game)?'nächster Kampf: '+cp.cap.next:lo<8?'nächster Kampf: '+(lo+1)+'. Arena':cp.cap.next)}</span></div>`}
+  return `<div class="pl duobar">${bar}<span title="Ein Pokémon darf Lv. ${esc(cp.cap.cap)} haben, alle anderen höchstens Lv. ${esc(cp.cap.rest)}">Level-Cap <b>${esc(cp.cap.rest)}/${esc(cp.cap.cap)}</b></span><span class="sub">${esc(['hg','ss'].includes(G.game)?'nächster Kampf: '+cp.cap.next:lo<8?'nächster Kampf: '+(lo+1)+'. Arena':cp.cap.next)}</span>${leagueHtml(cp.cap)}</div>`}
 function monSide(k,m,right,extraTag){if(!m)return `<div class="mon${right?' r':''}"><div class="info ghost">${extraTag||'–'}</div></div>`;
   if(m.is_egg)return `<div class="mon${right?' r':''}"><div class="pic" style="font-size:28px">🥚</div><div class="info"><div class="n">Ei</div><div class="l">ungeschlüpft</div></div></div>`;
   const where=inTeam(k,m.pid)?'':inBox(k,m.pid)?'box':'';

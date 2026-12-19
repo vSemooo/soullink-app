@@ -1187,6 +1187,21 @@ def view(run):
                 nxt = f"Kampf gegen Rot (Lv. {caps['champ']})"
         caps_view[slot] = {"badges": b, "cap": cap, "rest": cap - 2, "next": nxt, "auto": bool(p.get("badges_auto")),
                            "n": len(gyms), "mask": p.get("badge_mask"), "champ": bool(p.get("champ"))}
+        league = None                      # nach dem 8. Orden: Caps der Top Vier + Champ als Liste
+        if bylead or caps.get("league_at") is not None:
+            if (b >= (caps.get("league_at") or 8)) and not p.get("champ") and caps.get("league"):
+                league = (caps["league"], caps.get("league_champ"))
+        elif b >= len(gyms) and caps.get("e4"):
+            league = (caps["e4"], caps.get("champ"))
+        if league:
+            e4, ch = league
+            if len(set(e4)) == 1:
+                lst = [{"t": "Top Vier", "lv": e4[0]}]
+            else:
+                lst = [{"t": f"Top Vier {i + 1}", "lv": lv} for i, lv in enumerate(e4)]
+            if ch:
+                lst.append({"t": "Champ", "lv": ch})
+            caps_view[slot]["league"] = lst
         in_fight = (p.get("fight") and time.time() - p["fight"] < 1800) or \
             time.time() - (p.get("fight_end") or 0) < 20      # Level-Ups im Kampf (z. B. Arena) sind erlaubt
         if st.get("level_cap", True) and not in_fight:
