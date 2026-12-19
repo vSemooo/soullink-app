@@ -435,7 +435,7 @@ function renderFriends(){const L=FD.friends||[],on=L.filter(f=>f.online).length,
   $('frhead').textContent=`Freunde${L.length?' · '+on+' online':''}`;
   let h=L.length?L.map(f=>{const p=plan(f),busy=f.online&&f.status&&f.status!=='idle',w=WAIT&&WAIT.id===f.id,sel=FRSEL&&FRSEL.id===f.id;
     return `<div class="fr${f.online?'':' off'}"><div class="av">${esc((f.name[0]||'?').toUpperCase())}<span class="d ${f.online?busy?'busy':'on':''}"></span></div>
-     <div class="who"><b>${esc(f.name)}</b><div class="muted">${fstatus(f)}</div>${f.online?`<div class="plan">${esc(p.label)}</div>`:''}</div>
+     <div class="who"><b>${esc(f.name)}</b><div class="muted">${fstatus(f)}</div>${f.online?`<div class="plan">Neuer Run – du hostest</div>`:''}</div>
      ${w?`<span class="muted">Warte auf ${esc(f.name)} …</span><button class="btn mini" data-fcancel="${esc(f.id)}" type="button">Abbrechen</button>`
        :f.online?`<button class="btn${sel?'':' pri'}" data-fplay="${esc(f.id)}" type="button" style="padding:8px 16px;font-size:13px">${sel?'Gewählt ✓':'Spielen'}</button>`
        :`<button class="x" data-fforget="${esc(f.id)}" type="button" title="Aus der Liste entfernen">✕</button>`}</div>`}).join('')
@@ -490,9 +490,9 @@ async function acceptInv(q){await fetch('/api/friend',{method:'POST',body:JSON.s
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.fplay){const f=(FD.friends||[]).find(x=>x.id===d.fplay);if(!f)return;FRMSG='';
     if(!$('name').value.trim()){FRMSG='Bitte erst deinen Namen eingeben.';return renderFriends()}
-    const p=plan(f);
-    if(p.role==='ask'){WAIT={id:f.id,name:f.name,t:Date.now()};await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'ask',id:f.id})});renderFriends()}
-    else playAsHost(f,p)}
+    // „Spielen“ = NEUER Run mit diesem Freund: Konsole, Spiel und ROM selbst wählen (Weiterspielen geht oben über die Karte)
+    FRSEL={id:f.id,name:f.name};JPORT=0;setMode('host');showErr('');NEWRUN=true;
+    con=null;game=null;renderConsoles();renderGames();renderFriends();go(2)}
   else if(d.fcancel){WAIT=null;renderFriends()}
   else if(d.cont){doCont()}
   else if(d.fforget){await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'forget',id:d.fforget})});loadFriends()}

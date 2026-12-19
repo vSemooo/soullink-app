@@ -981,7 +981,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": err})
             info = ""
             s = STATE["session"]
-            new_run = bool(body.get("new_run")) and cfg.get("mode") == "host" and s and s.store is not None
+            new_run = bool(body.get("new_run")) and cfg.get("mode") == "host" and s and s.store is not None \
+                and bool(s.store.players_now())        # leerer Run: einfach diesen nehmen, kein Bereit-Check nötig
             if new_run:
                 # „Neuer Run“ aus dem Startfenster: Tracker läuft erst mit dem bisherigen Run, dann Bereit-Check –
                 # jeder lädt seine neue ROM, erst wenn alle bereit sind, wird der neue Run angelegt
