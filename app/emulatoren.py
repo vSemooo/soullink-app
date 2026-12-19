@@ -690,6 +690,24 @@ def prepare_3ds_save(game, nr, fresh=False):
     if not save_needs_change(game, nr, fresh):
         return True, ""
     act = active_run(game)
+    if not fresh and not os.path.isdir(save_slot(game, nr)):
+        # Für Run nr gibt es keinen gesicherten Spielstand – dann den Spielstand in Azahar NIE durch „nichts“
+        # ersetzen: er bleibt liegen und gilt ab jetzt als der von Run nr. Eine Kopie bekommt der bisherige Run.
+        if act and act != nr:
+            try:
+                import shutil
+                src = azahar_save_dir(game)
+                if src and os.path.isdir(src) and os.listdir(src):
+                    dst = save_slot(game, act) + "_kopie"
+                    shutil.rmtree(dst, ignore_errors=True)
+                    shutil.copytree(src, dst)
+            except Exception:
+                pass
+        set_active_run(game, nr)
+        if act and act != nr:
+            _log(f"Für Run {nr} gab es keinen gesicherten Spielstand – der Spielstand in Azahar bleibt liegen "
+                 f"und gehört jetzt zu Run {nr} (Kopie als „Run {act}_kopie“).")
+        return True, ""
     if act is None and not fresh:
         # erstes Mal mit Run-Verwaltung (z. B. nach einem Update): der Spielstand in Azahar gehört zu diesem
         # Run – nicht wegräumen, nur merken
