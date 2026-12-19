@@ -8,6 +8,7 @@
 """
 import glob
 import json
+import ctypes
 import os
 import re
 import shutil
@@ -470,6 +471,38 @@ def _emu_pids(con):
     return [pid for pid, n in memreader.list_processes() if str(n).lower() in names]
 
 
+def _bring_front(u32, hwnd):
+    """Fenster zuverlässig in den Vordergrund holen – auch wenn gerade ein anderes Programm (z. B. das
+    Tracker-Fenster) vorne ist. Windows erlaubt das nur mit Tricks: an den Eingabe-Thread des aktuellen
+    Vordergrundfensters anhängen, Alt antippen, dann SetForegroundWindow. Mehrfach versuchen und prüfen."""
+    k32 = ctypes.WinDLL("kernel32")
+    me = k32.GetCurrentThreadId()
+    for _ in range(6):
+        if u32.GetForegroundWindow() == hwnd:
+            return True
+        fg = u32.GetForegroundWindow()
+        other = u32.GetWindowThreadProcessId(fg, None) if fg else 0
+        target = u32.GetWindowThreadProcessId(hwnd, None)
+        try:
+            if other and other != me:
+                u32.AttachThreadInput(me, other, True)
+            if target and target != me:
+                u32.AttachThreadInput(me, target, True)
+            u32.keybd_event(0x12, 0, 0, 0)                   # Alt antippen
+            u32.keybd_event(0x12, 0, 2, 0)
+            u32.ShowWindow(hwnd, 5)                          # SW_SHOW
+            u32.BringWindowToTop(hwnd)
+            u32.SetForegroundWindow(hwnd)
+            u32.SetFocus(hwnd)
+        finally:
+            if other and other != me:
+                u32.AttachThreadInput(me, other, False)
+            if target and target != me:
+                u32.AttachThreadInput(me, target, False)
+        time.sleep(0.25)
+    return u32.GetForegroundWindow() == hwnd
+
+
 def _win_swap(pid, rom, log):
     import ctypes
     from ctypes import wintypes
@@ -500,10 +533,10 @@ def _win_swap(pid, rom, log):
     main = max(mains, key=lambda w: w[2])[0]
     if u32.IsIconic(main):
         u32.ShowWindow(main, 9)                          # SW_RESTORE
-    u32.keybd_event(0x12, 0, 0, 0)                       # Alt kurz drücken: erlaubt SetForegroundWindow
-    u32.keybd_event(0x12, 0, 2, 0)
-    u32.SetForegroundWindow(main)
-    time.sleep(0.4)
+    if not _bring_front(u32, main):
+        log("Emulator-Fenster ließ sich nicht nach vorne holen.")
+        return False
+    time.sleep(0.3)
     for vk, up in ((0x11, 0), (0x4F, 0), (0x4F, 2), (0x11, 2)):     # Strg+O
         u32.keybd_event(vk, 0, up, 0)
         time.sleep(0.03)
