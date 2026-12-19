@@ -377,6 +377,23 @@ def _prep_swap(rom):
         _prep_report(False, info)
 
 
+PREFER_ROM = {}   # im Startfenster für den neuen Run gewählte ROM (game -> Pfad)
+
+
+def next_run_nr(cur_summary):
+    nrs = [(cur_summary or {}).get("nr") or 0]
+    try:
+        nrs += [x.get("nr") or 0 for x in runs.list_archived(sl.DATA_DIR)]
+    except Exception:
+        pass
+    return max(nrs) + 1
+
+
+def emulatoren_key(game, mode, nr):
+    import emulatoren
+    return emulatoren.rom_key(game, mode, nr)
+
+
 def prepare_new(pend):
     """„Neuer Run“ wurde gedrückt: eigene neue ROM laden (gemerkt → nächste freie → Auswahl), dann bereit melden."""
     import emulatoren
@@ -396,7 +413,8 @@ def prepare_new(pend):
             s.prepared_nr = nr
         return _prep_report(True)
     ch = rombib.choices(game, key)
-    rom = ch["current"] or ch["next_free"]
+    pref = PREFER_ROM.pop(game, "")
+    rom = (pref if pref and os.path.isfile(pref) else "") or ch["current"] or ch["next_free"]
     if not rom:
         PREP.update(state="choice", msg="Keine freie ROM im Vorrat.")
         log(f"Neuer Run {nr}: keine freie ROM – bitte randomisieren oder eine Datei wählen.")
@@ -651,6 +669,12 @@ class Handler(BaseHTTPRequestHandler):
                 s = STATE["session"]
                 r = runs.summary(s.store.run.s) if s and s.store and s.cfg.get("game") == game else \
                     runs.current(sl.DATA_DIR, dict(cfg, mode=mode, game=game))
+                if q.get("next", [""])[0]:
+                    # „Neuer Run“ im Startfenster: ROM für die NÄCHSTE Run-Nummer, nicht für den laufenden Run
+                    nr = next_run_nr(r)
+                    key = emulatoren_key(game, mode, nr)
+                    ch = dict(rombib.choices(game, key), key=key, nr=nr, next=True)
+                    return self._json(ch)
                 key = _rom_key(game, mode, r)
                 self._json(dict(rombib.choices(game, key), key=key, nr=(r or {}).get("nr")))
         elif self.path.startswith("/api/rnd"):
@@ -957,6 +981,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": err})
             info = ""
             s = STATE["session"]
+            new_run = bool(body.get("new_run")) and cfg.get("mode") == "host" and s and s.store is not None
+            if new_run:
+                # „Neuer Run“ aus dem Startfenster: Tracker läuft erst mit dem bisherigen Run, dann Bereit-Check –
+                # jeder lädt seine neue ROM, erst wenn alle bereit sind, wird der neue Run angelegt
+                if body.get("launch") and body.get("rom"):
+                    PREFER_ROM[cfg["game"]] = str(body["rom"])
+                cb = getattr(s.store, "on_new_run", None)
+                if cb:
+                    cb()
+                s.store.start_pending((cfg.get("name") or "Host").strip()[:24])
+                body["launch"] = False
+                info = "Neuer Run wird vorbereitet – sobald alle ihre neue ROM geladen haben, geht es los."
             if cfg.get("mode") == "join" and s:
                 # erst beim Host nachfragen, welcher Run läuft – dann passende ROM + Spielstand, dann Emulator
                 s.starting = True
@@ -964,7 +1000,11 @@ class Handler(BaseHTTPRequestHandler):
                     if getattr(s, "host_run_nr", None):
                         break
                     time.sleep(0.1)
-                if getattr(s, "host_run_nr", None):
+                time.sleep(0.4)
+                if getattr(s, "_pend_id", None):
+                    log("Beim Host wird gerade ein neuer Run vorbereitet – lade die ROM dafür.")
+                    body["launch"] = False
+                elif getattr(s, "host_run_nr", None):
                     log(f"Host spielt Run {s.host_run_nr}.")
                 else:
                     log("Host hat noch nicht geantwortet – Emulator startet mit der zuletzt bekannten Run-Nummer.")
