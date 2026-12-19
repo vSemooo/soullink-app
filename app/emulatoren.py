@@ -641,6 +641,17 @@ def save_slot(game, nr):
     return os.path.join(sl.DATA_DIR, "3ds_spielstaende", _title(game), f"Run {nr}")
 
 
+def _newest(d):
+    t = 0
+    for root, _dirs, files in os.walk(d):
+        for f in files:
+            try:
+                t = max(t, os.path.getmtime(os.path.join(root, f)))
+            except OSError:
+                pass
+    return t
+
+
 def archive_3ds_save(game, nr=None):
     """Spielstand beiseitelegen – mit Run-Nummer in dessen eigenen Ordner, sonst mit Datum.
     (True, Ziel) / (True, "") wenn keiner da / (False, Fehler) wenn gesperrt."""
@@ -654,6 +665,14 @@ def archive_3ds_save(game, nr=None):
         dst = os.path.join(sl.DATA_DIR, "3ds_spielstaende", f"{_title(game)}_{ts}")
     try:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if os.path.exists(dst) and nr and _newest(dst) > _newest(src):
+            # die vorhandene Sicherung dieses Runs ist NEUER als der Spielstand in Azahar – die bleibt die
+            # Hauptsicherung, der ältere Stand aus Azahar kommt nach „_vorher“
+            if os.path.exists(f"{dst}_vorher"):
+                shutil.rmtree(f"{dst}_vorher", ignore_errors=True)
+            shutil.move(src, f"{dst}_vorher")
+            _log(f"3DS-Spielstand von Run {nr}: die neuere Sicherung bleibt, der ältere Stand liegt in „Run {nr}_vorher“.")
+            return True, dst
         if os.path.exists(dst):                            # vorige Sicherung dieses Runs als „_vorher“ behalten
             if os.path.exists(f"{dst}_vorher"):
                 shutil.rmtree(f"{dst}_vorher", ignore_errors=True)
