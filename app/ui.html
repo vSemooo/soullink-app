@@ -87,6 +87,13 @@ h2.sec:first-child{margin-top:0}
 /* Paare */
 .pair{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 130px minmax(0,1fr);align-items:center;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c,#444);border-radius:12px;margin-bottom:9px;padding:6px 12px;min-height:72px}
 .pair.solo{grid-template-columns:minmax(0,1fr) 130px}
+.pair.multi{grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:4px 10px}
+.pair.multi .link{grid-column:1/-1;display:flex;align-items:center;gap:6px;text-align:left;padding:0 0 4px;border:0}
+.pair.multi .link .ch{display:inline}
+.players.n3{grid-template-columns:repeat(3,minmax(0,1fr))}.players.n4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.dgrid[style*="--n:3"]{grid-template-columns:repeat(3,minmax(0,1fr))}.dgrid[style*="--n:4"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.players.n3 .pl h3,.players.n4 .pl h3{flex-wrap:wrap;row-gap:4px}.players.n3 .tag,.players.n4 .tag{font-size:10.5px}
+@media(max-width:860px){.pair.multi{grid-template-columns:repeat(2,minmax(0,1fr))}.players.n3,.players.n4,.view .players.n3,.view .players.n4{grid-template-columns:1fr 1fr!important}.dgrid[style*="--n:3"],.dgrid[style*="--n:4"]{grid-template-columns:1fr 1fr}}
 .pair.dead{filter:grayscale(1);opacity:.55}
 .mon{display:flex;align-items:center;gap:10px;min-width:0}
 .mon.r{flex-direction:row-reverse;text-align:right}
@@ -296,19 +303,23 @@ const STAT_SOLO={verbunden:'gefangen',wartet:'offen',laufend:'Kampf läuft',verp
 const STAT=()=>S&&S.solo?STAT_SOLO:STAT_SL;
 const PAL_TEAM=['#e5484d','#3e8ef7','#a35cf0','#f5a524','#30a46c','#e054a8'];
 const PAL_REST=['#14b8c4','#c2a37a','#8fd14f','#7b8cff','#ff8a65','#d4c22a','#b0bec5','#ad7bd6'];
-const SLOTS=()=>S&&S.solo?['p1']:['p1','p2'];
+const SLOTS=()=>S&&S.solo?['p1']:(S&&S.slots&&S.slots.length>=2?S.slots:['p1','p2']);
+const ALLS=['p1','p2','p3','p4'];
+const MULTI=()=>!S.solo&&SLOTS().length>2;      // 3 oder 4 Spieler: Spalten statt links/rechts
 let PCOL={};
 function code(){const m=location.hash.match(/code=([^&]*)/);if(m){store.set('sl_code',decodeURIComponent(m[1]));history.replaceState(null,'',location.pathname)}return store.get('sl_code','')}
 code();
 function eggName(l){const g=(G.egg_givers||{})[l];return g?(g.startsWith('Ei')?g:'Ei von '+g):(G.locations[l]?'Ei ('+G.locations[l]+')':'Ei')}
 function locName(l){return l==null?'–':l===-1?'Starter':l>=200000?((G.locations[l-200000]||'').trim()&&l>200000?'Geschenk ('+G.locations[l-200000]+')':'Geschenk'):l>=100000?eggName(l-100000):l>=2000?'Umherstreifer':l>=1000?(G.locations[l-1000]??'')+' (Static)':(G.locations[l]??`Gebiet ${l}`)}
-function areaOf(pid){for(const a of S.areas)for(const k of ['p1','p2'])if(a[k]&&a[k].pid===pid)return {a,slot:k,e:a[k],other:k==='p1'?'p2':'p1',partner:a[k==='p1'?'p2':'p1']};
+function areaOf(pid){for(const a of S.areas)for(const k of ALLS)if(a[k]&&a[k].pid===pid){const os=SLOTS().filter(o=>o!==k);
+    const bad=os.map(o=>a[o]).find(x=>!x||x.dead||x.result!=='gefangen');
+    return {a,slot:k,e:a[k],other:os[0],others:os,partner:os.length===1?a[os[0]]:(bad===undefined?a[os[0]]:bad),missing:os.filter(o=>!a[o])}}
   for(const a of S.areas){const x=(a.extra||[]).find(x=>x.pid===pid);if(x)return {a,e:x,extra:true,note:x.note||'zählt nicht'}}return null}
 function inTeam(k,pid){return (S.players[k]?.team||[]).find(m=>m.pid===pid)}
 function inBox(k,pid){return (S.players[k]?.box||[]).find(m=>m.pid===pid)}
 function buildColors(){PCOL={};let i=0,j=0;
   const live=S.areas.filter(a=>a.status==='verbunden'||(S.solo&&a.p1&&a.p1.result==='gefangen'&&!a.p1.dead));
-  const t=a=>['p1','p2'].some(k=>a[k]&&inTeam(k,a[k].pid));
+  const t=a=>SLOTS().some(k=>a[k]&&inTeam(k,a[k].pid));
   for(const a of live.filter(t).sort((x,y)=>x.order-y.order))PCOL[a.label]=PAL_TEAM[i++%PAL_TEAM.length];
   for(const a of live.filter(a=>!t(a)).sort((x,y)=>x.order-y.order))PCOL[a.label]=PAL_REST[j++%PAL_REST.length]}
 const colOf=a=>a&&PCOL[a.label]||'#3a4260';
@@ -364,7 +375,7 @@ function alertsHtml(){let h='';
       ${canNew()?'<button class="btn pri" data-dlg="newrun">Neuen Run starten</button>':''}<button class="btn" data-act="samesave">Ist derselbe Run</button></div>`}
   if(S.gameover)h+=`<div class="al bad"><span><b>Game Over:</b> ${esc(S.players[S.gameover.slot]?.name)} hat einen Kampf verloren. Nach Nuzlocke-Regeln ist der Run vorbei.</span><button class="btn" data-act="gameover">Weiterspielen</button></div>`;
   for(const pr of S.prompts){
-    if(pr.kind==='shiny'){const nm=esc(pr.mon.nick||spName(pr.mon.species));const ot=pr.slot==='p1'?'p2':'p1';
+    if(pr.kind==='shiny'){const nm=esc(pr.mon.nick||spName(pr.mon.species));const ot=SLOTS().find(o=>o!==pr.slot)||'p2';
       const opts=(pr.cands||[]).map(l=>{const a=S.areas.find(x=>x.label===l);if(!a)return '';const e=a[pr.slot],o=a[ot];
         return `<option value="${l}">${esc(a.name)}: ${esc(e?e.name:'?')}${o&&!S.solo?' + '+esc(o.name):''}</option>`}).join('');
       const own=S.solo||(S.players[pr.slot]?.name||'').toLowerCase()===ME;
@@ -380,9 +391,9 @@ function alertsHtml(){let h='';
 
 /* ---------- Team ---------- */
 function playerCard(k){const p=S.players[k];
-  if(!p)return `<div class="pl"><h3><span class="dot"></span>${S.solo?'Wartet auf dein Spiel':'Wartet auf Spieler '+(k==='p1'?1:2)}</h3><div class="sub" style="margin-top:8px;line-height:1.5">${k==='p1'||S.solo?'Emulator starten und Spielstand laden – der Tracker erkennt das Spiel von selbst.':'Dein Partner startet den Tracker mit „Beitreten“.'}</div></div>`;
+  if(!p)return `<div class="pl"><h3><span class="dot"></span>${S.solo?'Wartet auf dein Spiel':'Wartet auf Spieler '+(ALLS.indexOf(k)+1)}</h3><div class="sub" style="margin-top:8px;line-height:1.5">${k==='p1'||S.solo?'Emulator starten und Spielstand laden – der Tracker erkennt das Spiel von selbst.':'Dein Partner startet den Tracker mit „Beitreten“.'}</div></div>`;
   const v=p.violations||[];const cap=p.cap;
-  const nb=cap?cap.badges:0;const other=S.players[k==='p1'?'p2':'p1'];const ob=other&&other.cap?other.cap.badges:nb;
+  const nb=cap?cap.badges:0;const other=S.players[SLOTS().find(o=>o!==k)];const ob=other&&other.cap?other.cap.badges:nb;
   const manual=GEN6.includes(G.game)&&!(cap&&cap.auto);
   const badges=hgReg(cap)!=null?regBadges([cap]):cap?`<div class="badges${manual?' man':''}" title="${manual?'Orden: zum Eintragen anklicken':nb+' Orden'}">${Array.from({length:cap.n||8},(_,i)=>{const bi=BADGE_SET[G.game||'platin']?(i<nb?' bi':' bi m'):'';return manual?`<button class="bd${i<nb?' g':''}${bi}" data-badge="${k}|${i+1===nb?i:i+1}" aria-label="${i+1} Orden">${bimg(i,i<nb)}</button>`:`<span class="${i<nb?'g':''}${bi}">${bimg(i,i<nb)}</span>`}).join('')}</div>`:'';
   const role=S.solo?'':k==='p1'?'Host':'Partner';
@@ -421,12 +432,12 @@ function leagueHtml(c){if(!c||!c.league)return '';
   return `<div class="league" title="Level-Caps nach dem 8. Orden">${c.league.map(x=>`<span><em>${esc(x.t)}</em> Lv ${esc(x.lv)}</span>`).join('')}</div>`}
 function duoBar(){
   // Soul Link: Orden und Level-Cap einmal über beiden Spielern (Cap = der kleinere, halb = nur einer hat ihn)
-  const ps=['p1','p2'].map(k=>S.players[k]).filter(p=>p&&p.cap);if(!ps.length)return '';
+  const ps=SLOTS().map(k=>S.players[k]).filter(p=>p&&p.cap);if(!ps.length)return '';
   const lo=Math.min(...ps.map(p=>p.cap.badges)),hi=Math.max(...ps.map(p=>p.cap.badges));
   const cp=ps.reduce((a,p)=>p.cap.cap<a.cap.cap?p:a);const manual=GEN6.includes(G.game)&&!ps.every(p=>p.cap.auto);
   const who=ps.filter(p=>p.cap.badges===hi).map(p=>p.name).join(' & ');
   const dots=Array.from({length:ps[0].cap.n||8},(_,i)=>{const cls=i<lo?'g':i<hi?'h':'';
-    const tip=i<lo?`${i+1}. Orden – beide`:i<hi?`${i+1}. Orden – bisher nur ${who}`:`${i+1}. Orden`;
+    const tip=i<lo?`${i+1}. Orden – ${ps.length>2?'alle':'beide'}`:i<hi?`${i+1}. Orden – bisher nur ${who}`:`${i+1}. Orden`;
     const bi=BADGE_SET[G.game||'platin']?(cls==='g'?' bi':cls==='h'?' bi h':' bi m'):'';const im=bimg(i,!!cls);
     return manual?`<button class="bd ${cls}${bi}" data-badge="all|${i+1===lo&&lo===hi?i:i+1}" title="${esc(tip)} (klicken zum Eintragen)">${im}</button>`:`<span class="${cls}${bi}" title="${esc(tip)}">${im}</span>`}).join('');
   const bar=ps.every(p=>hgReg(p.cap)!=null)?regBadges(ps.map(p=>p.cap),true):`<div class="badges${manual?' man':''}">${dots}</div>`;
@@ -438,6 +449,11 @@ function monSide(k,m,right,extraTag){if(!m)return `<div class="mon${right?' r':'
   return `<div class="mon${right?' r':''}${where?' '+where:''}"><div class="pic">${img(m.species)}</div><div class="info">
     <div class="n">${right&&st?`<span class="st">${st}</span> `:''}${right&&where?'<span class="st box">Box</span> ':''}${esc(m.nick||spName(m.species))}${!right&&where?' <span class="st box">Box</span>':''}${!right&&st?` <span class="st">${st}</span>`:''}${m.active?` <span class="st fight">Kampf</span>`:''}${m.hp===0?' <span class="st dead">K.O.</span>':''}</div>
     <div class="l">${m.nick&&m.nick!==spName(m.species)?esc(spName(m.species))+' · ':''}Lv. ${esc(m.level)}</div>${hpBar(m)}</div></div>`}
+/* Eine Seelenband-Zeile: bei 2 Spielern links | Gebiet | rechts (wie immer), bei 3–4 Spielern Spalten */
+function groupRow(cls,attrs,c,label,icon,sides){
+  if(S.solo||sides.length<=2){const [a,b]=sides;
+    return `<div class="pair${S.solo?' solo':''}${cls}" style="--c:${c}${attrs.style||''}"${attrs.a||''}>${a}<div class="link"><div class="ch">${icon}</div>${label}</div>${S.solo?'':(b||'')}</div>`}
+  return `<div class="pair multi${cls}" style="--c:${c};--n:${sides.length}${attrs.style||''}"${attrs.a||''}><div class="link"><span class="ch">${icon}</span> ${label}</div>${sides.join('')}</div>`}
 function teamRows(){
   // Paarweise: jedes Team-Pokémon (beider Spieler) mit seinem Seelenband-Partner in einer Zeile
   const rows=[],done=new Set();const ks=SLOTS();
@@ -447,10 +463,12 @@ function teamRows(){
   for(const [k,m] of order){if(done.has(m.pid))continue;done.add(m.pid);
     const x=areaOf(m.pid);
     if(S.solo){rows.push({a:x&&!x.extra?x.a:null,an:x&&x.extra?x.a.name:null,l:m});continue}
-    let pm=null;if(x&&x.partner){pm=pick(x.other,x.partner.pid);if(pm)done.add(pm.pid)}
-    const l=k==='p1'?m:pm,r=k==='p1'?pm:m;
-    const ghost=x&&x.extra?'zählt nicht ('+x.note+')':x&&x.partner?(x.partner.dead?'tot':x.partner.result!=='gefangen'?'Partner: '+(RES[x.partner.result]||x.partner.result):''):x?'Partner fehlt noch':'keinem Gebiet zugeordnet';
-    rows.push({a:x&&!x.extra?x.a:null,an:x&&x.extra?x.a.name:null,l,r,ghostL:k==='p1'?'':ghost,ghostR:k==='p1'?ghost:''})}
+    const ms={},gh={};ms[k]=m;
+    for(const o of ks){if(o===k)continue;const e=x&&!x.extra?x.a[o]:null;
+      const pm=e?pick(o,e.pid):null;if(pm){ms[o]=pm;done.add(pm.pid);continue}
+      gh[o]=x&&x.extra?'zählt nicht ('+x.note+')':e?(e.dead?'tot':e.result!=='gefangen'?(RES[e.result]||e.result):'nicht im Team'):x?'fehlt noch':'keinem Gebiet zugeordnet'}
+    const l=ms.p1||null,r=ms.p2||null;
+    rows.push({a:x&&!x.extra?x.a:null,an:x&&x.extra?x.a.name:null,ms,gh,l,r,ghostL:gh.p1?(ks.length>2?gh.p1:'Partner: '+gh.p1):'',ghostR:gh.p2?(ks.length>2?gh.p2:'Partner: '+gh.p2):''})}
   return rows}
 let STARTERS={g:null,t:0,v:null};
 function starterCard(){if(!['us','um'].includes(G.game))return '';
@@ -462,16 +480,16 @@ function starterCard(){if(!['us','um'].includes(G.game))return '';
   return `<div class="stc"><div class="hd">Starter in deiner ROM</div><div class="sub">Das Spiel zeigt die normalen Starter – du bekommst aber:</div><div class="sg">${STARTERS.v.map(x=>`<div class="sc"><div class="o">${img(x.orig)}<span>${esc(spName(x.orig))}</span></div><div class="ar">→</div><div class="r">${img(x.species)}<b>${esc(spName(x.species))}</b></div></div>`).join('')}</div></div>`}
 function renderTeam(){
   const ks=SLOTS();
-  let h=alertsHtml()+(S.solo?'':duoBar())+`<div class="players${S.solo?' solo':''}">${ks.map(playerCard).join('')}</div>`;
+  let h=alertsHtml()+(S.solo?'':duoBar())+`<div class="players${S.solo?' solo':''}${ks.length>2?' n'+ks.length:''}">${ks.map(playerCard).join('')}</div>`;
   const rows=teamRows();
-  h+=`<h2 class="sec"><span>Team${S.solo?'':' · Seelenband-Paare'}</span><span>${rows.length} / 6</span></h2>`+starterCard();
+  h+=`<h2 class="sec"><span>Team${S.solo?'':MULTI()?' · Seelenband-Gruppen':' · Seelenband-Paare'}</span><span>${rows.length} / 6</span></h2>`+starterCard();
   if(!rows.length)h+=`<div class="empty">Noch kein Team erkannt. Sobald der Tracker euer Spiel gefunden hat, erscheinen die Pokémon hier – paarweise nebeneinander.</div>`;
   if(rows.length)h+=`<div class="sub" style="margin:-4px 0 8px">Auf ein Paar klicken für Details (Wesen, Werte, Entwicklung …).</div>`;
   for(const r of rows){const c=colOf(r.a);const key=(r.l||r.r||{}).pid;const open=teamOpen===key;
-    h+=`<div class="pair${S.solo?' solo':''}${r.a&&(r.a.status==='tot'||lostA(r.a))?' dead':''}${open?' open':''}" style="--c:${c};cursor:pointer" data-trow="${key}">${monSide('p1',r.l,false,r.ghostL)}
-      <div class="link"><div class="ch">⛓</div>${esc(r.a?r.a.name:r.an||'ohne Gebiet')}</div>${S.solo?'':monSide('p2',r.r,true,r.ghostR)}</div>`;
-    if(open){const ms=S.solo?[['p1',r.l]]:[['p1',r.l],['p2',r.r]];
-      h+=`<div class="dgrid ext${S.solo?' solo':''}" style="--c:${c}">${ms.map(([k,m])=>`<div>${m?monCard(m,S.players[k]?.cap?.cap,true):'<div class="empty">–</div>'}</div>`).join('')}</div>`}}
+    const multi=MULTI(),sides=S.solo?[monSide('p1',r.l,false,r.ghostL)]:ks.map((k,i)=>monSide(k,r.ms[k]||null,!multi&&i===1,multi?(r.gh[k]||'–'):(i===0?r.ghostL:r.ghostR)));
+    h+=groupRow(`${r.a&&(r.a.status==='tot'||lostA(r.a))?' dead':''}${open?' open':''}`,{style:';cursor:pointer',a:` data-trow="${key}"`},c,esc(r.a?r.a.name:r.an||'ohne Gebiet'),'⛓',sides);
+    if(open){const ms=S.solo?[['p1',r.l]]:ks.map(k=>[k,r.ms[k]||null]);
+      h+=`<div class="dgrid ext${S.solo?' solo':''}" style="--c:${c};--n:${ms.length}">${ms.map(([k,m])=>`<div>${m?monCard(m,S.players[k]?.cap?.cap,true):'<div class="empty">–</div>'}</div>`).join('')}</div>`}}
   $('main').innerHTML=h}
 function liveCard(k){const p=S.players[k];if(!p)return '';
   // Nur anzeigen, wenn die Begegnung gefangen werden darf (bzw. Shiny). Sonst nichts – außer das Gebiet
@@ -514,7 +532,7 @@ function renderGebiete(){
   const c={};for(const a of S.areas){const k=a.status==='laufend'?'wartet':a.status;c[k]=(c[k]||0)+1}c.offen=S.areas.filter(isOpen).length+ph.length;
   const F=S.solo?[['alle','Alle'],['offen','Offen'],['verbunden','Gefangen'],['verpasst','Verpasst'],['tot','Tot']]:[['alle','Alle'],['offen','Offen'],['verbunden','Verbunden'],['wartet','Wartet'],['verpasst','Verpasst'],['tot','Tot']];
   const rows=filter==='offen'?S.areas.filter(isOpen).concat(ph):filter==='alle'?S.areas.concat(ph):S.areas.filter(a=>a.status===filter||(filter==='wartet'&&a.status==='laufend'));
-  const n=k=>esc(S.players[k]?.name||(k==='p1'?'Spieler 1':'Spieler 2'));
+  const n=k=>esc(S.players[k]?.name||('Spieler '+(ALLS.indexOf(k)+1)));
   let t;
   if(!rows.length)t=`<div class="empty">${S.areas.length?'Keine Gebiete in diesem Filter.':'Noch keine Begegnungen.'}</div>`;
   else t=`<table><thead><tr><th>Gebiet</th>${ks.map(k=>`<th>${n(k)}</th>`).join('')}<th>Status</th><th></th></tr></thead><tbody>${rows.map(a=>{
@@ -601,16 +619,16 @@ function monCard(m,cap,noHead){const x=areaOf(m.pid),c=x?colOf(x.a):'#3a4260',N=
   if(DV.att&&m.moves)h+='<div class="moves">'+m.moves.map((mv,j)=>mv?`<span>${esc((G.moves||[])[mv]||mv)}<em>${m.pp?m.pp[j]:''} AP</em></span>`:'').join('')+'</div>';
   return h+'</div>'}
 // Soul Link: einer gefangen, der Partner nicht → zählt als tot (Friedhof, nicht im Todeszähler)
-const lostA=a=>!S.solo&&a.status==='verpasst'&&['p1','p2'].some(k=>a[k]&&a[k].result==='gefangen'&&!a[k].dead);
+const lostA=a=>!S.solo&&a.status==='verpasst'&&SLOTS().some(k=>a[k]&&a[k].result==='gefangen'&&!a[k].dead);
 function renderBox(){const ks=SLOTS().filter(k=>S.players[k]);let rows=[];
   for(const a of S.areas){
     if(S.solo){const e=a.p1;if(!e||e.result!=='gefangen'||e.dead)continue;const m=inBox('p1',e.pid);if(m)rows.push({a,ms:[m]});continue}
-    if(a.status!=='verbunden')continue;const m1=inBox('p1',a.p1?.pid),m2=inBox('p2',a.p2?.pid);if(m1&&m2)rows.push({a,ms:[m1,m2]})}
+    if(a.status!=='verbunden')continue;const ms=SLOTS().map(k=>inBox(k,a[k]?.pid));if(ms.every(Boolean))rows.push({a,ms})}
   let h=alertsHtml()+`<h2 class="sec"><span>Box · lebende ${S.solo?'Pokémon':'Paare'}</span><span>${rows.length}</span></h2>`;
   if(!rows.length)h+=`<div class="empty">Keine lebenden ${S.solo?'Pokémon':'Paare'} in der Box. Tote stehen im Friedhof.</div>`;
   for(const r of rows){const open=bankOpen===r.a.label;
-    h+=`<div class="pair${S.solo?' solo':''}${open?' open':''}" style="--c:${colOf(r.a)};cursor:pointer" data-brow="${r.a.label}">${monSide(ks[0],r.ms[0],false)}<div class="link"><div class="ch">⛓</div>${esc(r.a.name)}</div>${S.solo?'':monSide(ks[1],r.ms[1],true)}</div>`;
-    if(open)h+=`<div class="dgrid ext${S.solo?' solo':''}" style="--c:${colOf(r.a)}">${r.ms.map((m,i)=>`<div>${monCard(m,S.players[ks[i]]?.cap?.cap,true)}</div>`).join('')}</div>`}
+    const sk=SLOTS();h+=groupRow(open?' open':'',{style:';cursor:pointer',a:` data-brow="${r.a.label}"`},colOf(r.a),esc(r.a.name),'⛓',r.ms.map((m,i)=>monSide(sk[i],m,!MULTI()&&i===1)));
+    if(open)h+=`<div class="dgrid ext${S.solo?' solo':''}" style="--c:${colOf(r.a)};--n:${r.ms.length}">${r.ms.map((m,i)=>`<div>${monCard(m,S.players[ks[i]]?.cap?.cap,true)}</div>`).join('')}</div>`}
   // alle übrigen Box-Pokémon (ohne lebendes Paar): Partner fehlt, gesperrt, ohne Gebiet …
   const shown=new Set(rows.flatMap(r=>r.ms.map(m=>m.pid)));
   for(const k of ks){const rest=(S.players[k].box||[]).filter(m=>!shown.has(m.pid)&&!m.is_egg);
@@ -618,7 +636,7 @@ function renderBox(){const ks=SLOTS().filter(k=>S.players[k]);let rows=[];
     if(!alive.length)continue;
     h+=`<h2 class="sec"><span>Box${S.solo?'':' · '+esc(S.players[k].name)} · ohne lebendes Paar</span><span>${alive.length}</span></h2>`;
     for(const m of alive){const x=areaOf(m.pid);
-      const why=!x?'keinem Gebiet zugeordnet':x.extra?'zählt nicht ('+x.note+')':S.solo?'':x.partner?(x.partner.dead?'Partner tot':x.partner.result!=='gefangen'?'Partner: '+(RES[x.partner.result]||x.partner.result):'Partner nicht in der Box'):'Partner fehlt noch';
+      const why=!x?'keinem Gebiet zugeordnet':x.extra?'zählt nicht ('+x.note+')':S.solo?'':(x.missing&&x.missing.length&&MULTI())?'Partner fehlen noch':x.partner?(x.partner.dead?'Partner tot':x.partner.result!=='gefangen'?'Partner: '+(RES[x.partner.result]||x.partner.result):'Partner nicht in der Box'):'Partner fehlt noch';
       h+=`<div class="pair solo" style="--c:${x&&!x.extra?colOf(x.a):'#3a4260'}">${monSide(k,m,false)}<div class="link"><div class="ch">⛓</div>${esc(x?x.a.name:'ohne Gebiet')}${why?`<br><span style="color:var(--warn)">${esc(why)}</span>`:''}</div></div>`}}
   $('main').innerHTML=h}
 
@@ -628,7 +646,7 @@ function renderFriedhof(){const rows=S.areas.filter(a=>a.status==='tot'||lostA(a
   if(!rows.length)h+='<div class="empty">Noch niemand gestorben. So soll es bleiben.</div>';
   for(const a of rows){const side=(k,r)=>{const e=a[k];if(!e)return `<div class="mon${r?' r':''}"><div class="info ghost">–</div></div>`;
       return `<div class="mon${r?' r':''}"><div class="pic">${img(e.species)}</div><div class="info"><div class="n">${esc(e.nick||e.name)}</div><div class="l">Lv. ${esc(e.level)} · ${esc(e.dead?(e.dead_cause||'tot'):e.result==='gefangen'&&lostA(a)?'Partner nicht gefangen':RES[e.result]||e.result)}</div></div></div>`};
-    h+=`<div class="pair dead${S.solo?' solo':''}" style="--c:#555">${side('p1')}<div class="link"><div class="ch">✝</div>${esc(a.name)}</div>${S.solo?'':side('p2',true)}</div>`}
+    h+=groupRow(' dead',{},'#555',esc(a.name),'✝',S.solo?[side('p1')]:SLOTS().map((k,i)=>side(k,!MULTI()&&i===1)))}
   $('main').innerHTML=h}
 
 /* ---------- Details ---------- */
@@ -636,7 +654,7 @@ const DT=[['wesen','Wesen'],['freund','Freundschaft'],['iv','IS'],['ev','EVs'],[
 function renderDetails(){const ks=SLOTS().filter(k=>S.players[k]);
   let h=`<h2 class="sec"><span>Team-Details</span><span class="toggles">${DT.map(([k,l])=>`<label><input type="checkbox" data-dv="${k}"${DV[k]?' checked':''}>${l}</label>`).join('')}</span></h2>`;
   if(!ks.length)h+='<div class="empty">Noch keine Spieler verbunden.</div>';
-  else h+=`<div class="dgrid${ks.length<2?' solo':''}">${ks.map(k=>{const p=S.players[k];
+  else h+=`<div class="dgrid${ks.length<2?' solo':''}" style="--n:${ks.length}">${ks.map(k=>{const p=S.players[k];
     const mons=(p.team||[]).slice().sort((a,b)=>{const x=areaOf(a.pid),y=areaOf(b.pid);return (x?x.a.order:1e8)-(y?y.a.order:1e8)});
     return `<div class="dcol"><h3>${esc(p.name)}</h3>${mons.map(m=>monCard(m,p.cap&&p.cap.cap)).join('')||'<div class="empty">Noch kein Team.</div>'}</div>`}).join('')}</div>`;
   $('main').innerHTML=h}
@@ -668,7 +686,7 @@ function renderRun(){const R=RUNS;
     h+=R.archived.length?`<div class="card">${R.archived.map(r=>`<div class="runline"><span><b>Run ${r.nr||'?'}</b> <span class="sub">· ${runLine(r)} · ${fmtT(r.created)}</span></span>${r.done||r.gameover?'':`<button class="btn" data-runfile="${esc(r.file)}">Wechseln</button>`}</div>`).join('')}</div>`:'<div class="empty">Noch keine alten Runs.</div>'}
   if(!VIEW&&!S.solo)h+=`<h2 class="sec"><span>Raum-Code</span></h2><div class="card form"><span class="sub">Wird beim Start automatisch gesetzt. Nur ändern, wenn der Tracker „Falscher Raum-Code“ meldet.</span><input type="password" id="code" value="${esc(store.get('sl_code',''))}" autocomplete="off"></div>`;
   if(!VIEW){const nm=encodeURIComponent((S.players[SLOTS().find(k=>(S.players[k].name||'').toLowerCase()===ME)||'p1']||{}).name||'');
-   const OV=[['links','PKMN DATA – Seelenband-Paare (2 Spalten)','190 × 560'],['tode','Todeszähler (du)','130 × 70'],['tode&slot=partner&align=right','Todeszähler (Partner)','130 × 70'],['orden','Orden-Leiste (mit &mode=rest nur die fehlenden)','680 × 90'],['info','CAP / RUN / BEST','270 × 250'],['team','Team mit Seelenband-Partnern','980 × 170 (waagerecht) · mit &layout=vertical: 290 × 820'],['enc','Begegnung: darf ich fangen?','520 × 110'],['stats','Orden, Level-Cap, Links, Tode','560 × 90'],['grave','Friedhof','600 × 200'],['events','Einblendungen (Tod, Shiny, Fang, Orden)','560 × 320']];
+   const OV=[['links',`PKMN DATA – Seelenband-${MULTI()?'Gruppen ('+SLOTS().length:'Paare (2'} Spalten)`,MULTI()?(SLOTS().length*95)+' × 560':'190 × 560'],['tode','Todeszähler (du)','130 × 70'],...(MULTI()?SLOTS().slice(1).map((x,i)=>['tode&slot=partner'+(i+1)+'&align=right','Todeszähler (Mitspieler '+(i+1)+')','130 × 70']):[['tode&slot=partner&align=right','Todeszähler (Partner)','130 × 70']]),['orden','Orden-Leiste (mit &mode=rest nur die fehlenden)','680 × 90'],['info','CAP / RUN / BEST','270 × 250'],['team','Team mit Seelenband-Partnern','980 × 170 (waagerecht) · mit &layout=vertical: 290 × 820'],['enc','Begegnung: darf ich fangen?','520 × 110'],['stats','Orden, Level-Cap, Links, Tode','560 × 90'],['grave','Friedhof','600 × 200'],['events','Einblendungen (Tod, Shiny, Fang, Orden)','560 × 320']];
    h+=`<h2 class="sec"><span>Stream-Overlay (OBS)</span></h2><div class="card"><div class="sub" style="margin-bottom:10px">In OBS je Baustein eine <b>Browserquelle</b> anlegen, Adresse einfügen und die Größe eintragen. Der Hintergrund ist durchsichtig, alles aktualisiert sich live. Mit <code>&box=0</code> ohne dunklen Kasten.</div>
    ${OV.map(([p,t,sz])=>{const url=`${location.origin}/overlay?part=${p}&me=${nm}`;return `<div class="runline"><span><b>${t}</b> <span class="sub">· ${sz}</span><br><code class="sub" style="user-select:all">${esc(url)}</code></span><button class="btn" data-copy="${esc(url)}">Kopieren</button></div>`}).join('')}</div>`}
   if(R.manage){const partner=S.solo?null:SLOTS().filter(k=>k!=='p1').map(k=>(S.players[k]||{}).name).filter(Boolean)[0];
@@ -732,6 +750,7 @@ const RULES_SOLO=['Nur die erste Begegnung pro Gebiet zählt.','Dupes-Klausel: E
 function renderJoin(){let h='';const q=S.join_request,pn=Object.values(S.players||{}).map(p=>p.name).filter(Boolean);
   if(q&&RUNS.manage&&!VIEW){const r=q.run;h=`<div class="jb"><span class="sub"><b>${esc(q.name)} möchte mitspielen.</b><br>Dieser Run gehört ${esc(pn.join(' & '))}.${r?` Mit ${esc(q.name)} gibt es schon Run ${esc(r.nr||'?')}.`:''}</span><span class="btns">
     ${r?`<button class="btn pri" data-jswitch="${esc(r.file)}">Zu Run ${esc(r.nr||'?')} wechseln</button>`:`<button class="btn pri" data-jnew="1">Neuen Run mit ${esc(q.name)} starten</button>`}
+    ${q.can_add?`<button class="btn" data-jadd="${(S.max_players||2)+1}">Als ${(S.max_players||2)+1}. Spieler aufnehmen</button>`:''}
     <button class="btn" data-jno="${esc(q.name)}">Ablehnen</button></span></div>`}
   else if(!S.solo&&ME&&pn.length>=2&&!pn.some(n=>n.toLowerCase()===ME)&&!RUNS.manage&&!VIEW)h=`<div class="jb"><span class="sub"><b>Du gehörst nicht zu diesem Run.</b><br>Er gehört ${esc(pn.join(' & '))}. Der Host bekommt eine Anfrage und kann zu eurem Run wechseln oder einen neuen starten – bitte kurz warten.</span></div>`;
   if($('joinbar').dataset.h!==h){$('joinbar').innerHTML=h;$('joinbar').dataset.h=h}}
@@ -792,6 +811,7 @@ document.addEventListener('click',ev=>{
   const br=ev.target.closest('[data-brow]');if(br){const k=+br.dataset.brow;bankOpen=bankOpen===k?null:k;render();return}
   const t=ev.target.closest('button');if(!t)return;const ds=t.dataset;
   if(ds.jswitch){runPost('/api/run_restore',{file:ds.jswitch});return}
+  if(ds.jadd){post({type:'max_players',n:+ds.jadd}).then(()=>{LAST_ST='';load()});return}
   if(ds.jno){fetch('/api/join_no',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:store.get('sl_code',''),name:ds.jno})}).then(()=>{LAST_ST='';load()});return}
   if(ds.run==='new'||ds.jnew)(async()=>{await runPost('/api/run_new',{});if(runMsg)return;
     LAST_ST='';load();pollPrep()})();

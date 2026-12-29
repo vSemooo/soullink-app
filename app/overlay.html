@@ -85,22 +85,24 @@ const bimg=i=>`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/
 const wrap=(t,h)=>BOX?`<div class="box">${t?`<div class="ttl">${t}</div>`:''}${h}</div>`:h;
 
 function meSlot(){const ks=Object.keys(S.players);return ks.find(k=>(S.players[k].name||'').toLowerCase()===ME)||ks[0]}
-function other(k){return S.solo?null:(k==='p1'?'p2':'p1')}
+function slots(){return S.slots||Object.keys(S.players)}
+function others(k){return S.solo?[]:slots().filter(x=>x!==k&&S.players[x])}
+function other(k){return others(k)[0]||null}
 function hpBar(h,m){if(m==null||!m)return '';const f=Math.max(0,Math.min(1,h/m));return `<div class="hp"><i class="${f<.2?'r':f<.5?'y':''}" style="width:${f*100}%"></i></div>`}
 function findPid(slot,pid){for(const a of S.areas){const e=a[slot];if(e&&e.pid===pid)return a}return null}
 
 function renderTeam(){
-  const k=meSlot(),p=S.players[k],o=other(k),po=o&&S.players[o];
-  const oteam={};for(const m of (po&&po.team)||[])oteam[m.pid]=m;
+  const k=meSlot(),p=S.players[k],os=others(k),o=os[0],po=o&&S.players[o];
+  const oteam={};for(const x of os)for(const m of S.players[x].team||[])oteam[x+':'+m.pid]=m;
   const mons=(p.team||[]).filter(m=>!m.is_egg);
   const cells=mons.map(m=>{
     const a=findPid(k,m.pid),e=a&&a[k],pe=a&&o?a[o]:null,dead=(e&&e.dead)||m.hp===0;
     let link='';
-    if(o){if(pe){const pm=oteam[pe.pid];const pd=pe.dead;
-        link=`<div class="link${pd?' dead':''}"><span class="ch">⛓</span>${img(pe.species,'sm')}<div style="flex:1;min-width:0"><div class="nm" style="font-size:11.5px">${esc(pe.nick||pe.name)}${pd?' ✝':''}</div>${pm?hpBar(pm.hp,pm.maxhp):''}</div></div>`}
-      else link=`<div class="link"><span class="ch">⛓</span><span>${a?'kein Partner':'nicht verknüpft'}</span></div>`}
+    if(os.length)link=os.map(x=>{const pe=a&&a[x];if(pe){const pm=oteam[x+':'+pe.pid];const pd=pe.dead;
+        return `<div class="link${pd?' dead':''}"><span class="ch">⛓</span>${img(pe.species,'sm')}<div style="flex:1;min-width:0"><div class="nm" style="font-size:11.5px">${esc(pe.nick||pe.name)}${pd?' ✝':''}</div>${pm?hpBar(pm.hp,pm.maxhp):''}</div></div>`}
+      return `<div class="link"><span class="ch">⛓</span><span>${a?'kein Partner':'nicht verknüpft'}</span></div>`}).join('');
     return `<div class="mon${dead?' dead':''}"><div class="top">${img(m.species)}<div style="min-width:0"><div class="nm">${esc(m.nick||spName(m.species))}</div><div class="lv">Lv. ${m.level??'?'}${m.hp!=null?` · ${m.hp}/${m.maxhp}`:''}</div></div></div>${hpBar(m.hp,m.maxhp)}${link}</div>`});
-  const t=`<b>${esc(p.name)}</b>${o&&po?` <span>⛓ ${esc(po.name)}</span>`:''}`;
+  const t=`<b>${esc(p.name)}</b>${os.length?` <span>⛓ ${esc(os.map(x=>S.players[x].name).join(', '))}</span>`:''}`;
   return wrap(t,cells.length?`<div class="team${VERT?' v':''}">${cells.join('')}</div>`:'<div class="empty">Noch kein Pokémon im Team</div>')}
 
 let encShown=0;
@@ -114,7 +116,7 @@ function renderEnc(){
 function renderStats(){
   const k=meSlot(),p=S.players[k],cap=p.cap||{},o=other(k);
   const bs=BADGE_SET[G.game]||[],n=cap.badges??p.badges??0;
-  const deaths=o?(p.deaths||0)+(S.players[o]?.deaths||0):(p.deaths||0);
+  const deaths=[k,...others(k)].reduce((n,x)=>n+(S.players[x]?.deaths||0),0);
   const caught=S.counts.verbunden||0;
   return wrap('',`<div class="stats">
     <div class="st"><div class="badges">${bs.map((b,i)=>`<img class="${i<n?'':'off'}" src="${bimg(b)}" onerror="this.style.display='none'">`).join('')}</div><span style="margin-top:4px">Orden ${n}/8</span></div><div class="sep"></div>
@@ -123,26 +125,26 @@ function renderStats(){
     <div class="st"><b class="d">${deaths}</b><span>Tode</span></div></div>`)}
 
 function renderGrave(){
-  const k=meSlot(),o=other(k),out=[];
-  for(const a of S.areas){const e=a[k],pe=o?a[o]:null;
-    if((e&&e.dead)||(pe&&pe.dead))out.push({t:Math.max(e?.t||0,pe?.t||0),h:`<div class="gp" title="${esc(a.name)}">${e?img(e.species,'sm'):''}${pe?img(pe.species,'sm'):''}<span>${esc((e&&(e.nick||e.name))||'')}${pe?' & '+esc(pe.nick||pe.name):''}</span></div>`})}
+  const k=meSlot(),SL=[k,...others(k)],out=[];
+  for(const a of S.areas){const es=SL.map(x=>a[x]).filter(Boolean);
+    if(es.some(e=>e.dead))out.push({t:Math.max(0,...es.map(e=>e.t||0)),h:`<div class="gp" title="${esc(a.name)}">${es.map(e=>img(e.species,'sm')).join('')}<span>${esc(es.map(e=>e.nick||e.name).join(' & '))}</span></div>`})}
   const lim=+(Q.get('max')||16);out.sort((x,y)=>y.t-x.t);
   return wrap(`✝ Friedhof <b>${out.length}</b>`,out.length?`<div class="grave">${out.slice(0,lim).map(x=>x.h).join('')}</div>`:'<div class="empty">Noch niemand gefallen</div>')}
 
 
 /* ---------- Stream-Layout-Bausteine ---------- */
 function renderLinks(){
-  const k=meSlot(),o=other(k),p=S.players[k],po=o&&S.players[o];
+  const k=meSlot(),os=others(k),p=S.players[k];
   const rows=[];const used=new Set();
   for(const m of (p.team||[]).filter(m=>!m.is_egg)){const a=findPid(k,m.pid);if(a)used.add(a.name);
-    rows.push([{sp:m.species,dead:(a&&a[k]&&a[k].dead)||m.hp===0},a&&o&&a[o]?{sp:a[o].species,dead:a[o].dead}:null])}
-  if(Q.get('fill')!=='0')while(rows.length<6)rows.push([null,null]);
+    rows.push([{sp:m.species,dead:(a&&a[k]&&a[k].dead)||m.hp===0},...os.map(x=>a&&a[x]?{sp:a[x].species,dead:a[x].dead}:null)])}
+  if(Q.get('fill')!=='0')while(rows.length<6)rows.push([null,...os.map(()=>null)]);
   const cell=c=>c?`<div class="c${c.dead?' dead':''}">${img(c.sp)}</div>`:'<div class="c none"></div>';
-  const single=!o;
-  return `<div class="pk"><div class="grid" style="${single?'grid-template-columns:78px':''}">${rows.map(([a,b])=>cell(a)+(single?'':cell(b))).join('')}</div></div>`}
+  const n=1+os.length;
+  return `<div class="pk"><div class="grid" style="${n!==2?`grid-template-columns:repeat(${n},78px)`:''}">${rows.map(r=>r.map(cell).join('')).join('')}</div></div>`}
 const TOMB=`<svg viewBox="0 0 30 34"><path d="M4 34V12a11 11 0 0 1 22 0v22z" fill="#151515"/><rect x="13.2" y="7" width="3.6" height="17" fill="#f7f4ea"/><rect x="9" y="11" width="12" height="3.6" fill="#f7f4ea"/><rect x="0" y="31" width="30" height="3" fill="#151515"/></svg>`;
 function renderTode(){
-  const s=Q.get('slot');const k=s==='partner'?other(meSlot()):(s||meSlot());const p=S.players[k]||{};
+  const s=Q.get('slot');const pm=/^partner(\d?)$/.exec(s||'');const k=pm?others(meSlot())[(+pm[1]||1)-1]:(s||meSlot());const p=S.players[k]||{};
   return `<div class="tomb${Q.get('align')==='right'?' r':''}">${TOMB}<span>${p.deaths||0}</span></div>`}
 function renderOrdenBar(){
   const k=meSlot(),p=S.players[k],n=(p.cap&&p.cap.badges)??p.badges??0;const bs=BADGE_SET[G.game]||[];

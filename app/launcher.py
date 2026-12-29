@@ -946,6 +946,11 @@ class Handler(BaseHTTPRequestHandler):
             if act == "forget":
                 f.forget(fid)
                 return self._json({"ok": True})
+            if act == "players":
+                cfg = sl.load_settings()
+                cfg["players"] = max(2, min(4, int(body.get("n") or 2)))
+                sl.save_settings(cfg)
+                return self._json({"ok": True})
             if act == "auto":
                 cfg = sl.load_settings()
                 cfg["auto_accept"] = bool(body.get("on"))
@@ -984,6 +989,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": err})
             info = ""
             s = STATE["session"]
+            if cfg.get("mode") == "host" and s and s.store is not None and body.get("max_players"):
+                n = max(2, min(4, int(body.get("max_players") or 2)))
+                with s.store.lock:
+                    have = len(s.store.players_now())
+                    if not have or n > s.store.run.nmax():
+                        s.store.run.s["max_players"] = max(n, have)
+                        s.store.save()
+                s.store.next_max = n             # für einen neuen Run aus dem Startfenster
             new_run = bool(body.get("new_run")) and cfg.get("mode") == "host" and s and s.store is not None \
                 and bool(s.store.players_now())        # leerer Run: einfach diesen nehmen, kein Bereit-Check nötig
             if new_run:

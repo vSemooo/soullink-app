@@ -637,6 +637,8 @@ class RunStore:
         fn = _r.new_run(self.run_ctx[0], self.run_ctx[1], self)
         with self.lock:
             self.run.s["nr"] = p["nr"]
+            self.run.s["max_players"] = getattr(self, "next_max", None) or old_state.get("max_players") or 2
+            self.next_max = None
             self.save()
             cr = self.run.s.get("created")
             for n in p["need"]:
