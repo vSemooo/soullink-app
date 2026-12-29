@@ -678,7 +678,7 @@ class RunStore:
         live = {k for k, t in self.seen_at.items() if now - t < 20}
         if self.host:
             live.add(self.host.lower())         # der Host ist immer da
-        if len(live) >= 2:
+        if len(live) >= self.run.nmax():        # alle Spieler des Runs (2 bis 4) gleichzeitig da
             self.gate_open = True
             self.run.log(None, "Alle Spieler verbunden – der Tracker zählt.")
             cb = getattr(self, "on_gate_open", None)
@@ -710,7 +710,7 @@ class RunStore:
             if w and time.time() - w[1] < 20 and ev.get("kind") != "status":
                 return {"ignored": "anderes Spiel", "game": self.run.s.get("game")}   # nichts in den falschen Run
             r = self.run.apply(name, ev)
-            if isinstance(r, dict) and r.get("error") == "Run hat schon zwei Spieler":
+            if isinstance(r, dict) and r.get("error") == "Run ist voll":
                 self._join_request(name)
             if isinstance(r, dict):
                 r = dict(r, game=self.run.s.get("game"))
@@ -790,7 +790,8 @@ class RunStore:
                     break
         except Exception:
             pass
-        self.join_req[k] = {"name": name, "t": now, "run": run}
+        self.join_req[k] = {"name": name, "t": now, "run": run,
+                            "can_add": not self.run.s.get("solo") and self.run.nmax() < 4}
         self.run.log(None, f"{name} möchte mitspielen – dieser Run gehört aber "
                            f"{' & '.join(p.get('name', '?') for p in self.run.s.get('players', {}).values())}.")
 
@@ -815,7 +816,11 @@ class RunStore:
             others = [n for n in self.players_now() if n.lower() != (self.host or "").lower()]
             if not self.run.s.get("solo") and self.host:
                 if not self.gate_open:
-                    v["gate_wait"] = others or ["deinen Mitspieler"]
+                    miss = self.run.nmax() - len(self.players_now())
+                    v["gate_wait"] = [n for n in others if now - self.seen_at.get(n.lower(), 0) > 20] + \
+                        ([f"{miss} weitere{'n' if miss == 1 else ''} Mitspieler"] if miss > 0 else [])
+                    if not v["gate_wait"]:
+                        v["gate_wait"] = ["alle Mitspieler"]
                 v["offline"] = [n for n in others if now - self.seen_at.get(n.lower(), 0) > 25]
             v["versions"] = dict(self.versions)
             v["done"] = self.run.s.get("done")

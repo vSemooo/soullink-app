@@ -167,9 +167,11 @@ def organize(app_dir, data_dir):
 
 def summary(state):
     areas = state.get("areas", {}).values()
-    paare = sum(1 for a in areas if a.get("p1") and a.get("p2") and a["p1"].get("result") == "gefangen"
-                and a["p2"].get("result") == "gefangen")
-    tote = sum(1 for a in areas if any(a.get(k) and a[k].get("dead") for k in ("p1", "p2")))
+    ks = [k for k in ("p1", "p2", "p3", "p4") if k in state.get("players", {})] or ["p1", "p2"]
+    if len(ks) < 2:
+        ks = ["p1", "p2"]
+    paare = sum(1 for a in areas if all(a.get(k) and a[k].get("result") == "gefangen" for k in ks))
+    tote = sum(1 for a in areas if any(a.get(k) and a[k].get("dead") for k in ("p1", "p2", "p3", "p4")))
     names = [p.get("name", "?") for p in state.get("players", {}).values()]
     last = max([state.get("created") or 0] + [l.get("t", 0) for l in state.get("log", [])[-1:]])
     if state.get("solo"):

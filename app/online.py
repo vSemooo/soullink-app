@@ -83,7 +83,7 @@ def _important(state, runs):
     parts = [runs.get("nr") if isinstance(runs, dict) else None, state.get("gameover") is not None]
     for a in state.get("areas") or []:
         parts.append((a.get("label"), a.get("status")))
-        for k in ("p1", "p2"):
+        for k in ("p1", "p2", "p3", "p4"):
             e = a.get(k)
             if e:
                 parts.append((k, e.get("pid"), e.get("result"), bool(e.get("dead"))))
