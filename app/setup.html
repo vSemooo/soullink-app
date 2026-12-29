@@ -129,6 +129,9 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
 .inv{background:var(--card);border:1px solid var(--red);border-radius:12px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
 .cont{border:1px solid var(--red);border-radius:12px;padding:14px 16px;margin-bottom:16px;background:var(--card)}
 .crow{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid #1e2333}.crow:first-of-type{border-top:0}
+.modes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:14px}.md{background:#151a28;border:1px solid #2a3149;border-radius:10px;padding:10px;text-align:left;color:#e6e9f2;cursor:pointer;font:inherit}.md b{display:block;font-size:14px}.md small{color:#8a93ab;font-size:12px}.md.on{background:var(--red);border-color:var(--red);color:#fff}.md.on small{color:#ffe3e6}
+@media(max-width:700px){.modes{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.vsb{display:flex;gap:6px}.vsb .btn{padding:7px 12px;font-size:13px}
 .pcseg{display:inline-flex;border:1px solid #2a3149;border-radius:8px;overflow:hidden}.pcseg button{background:none;border:0;color:#c9cfe2;padding:4px 12px;font-weight:700;cursor:pointer}.pcseg button.on{background:var(--red);color:#fff}
 .cont .k{font-size:11px;letter-spacing:1.1px;color:#7b84a0;font-weight:700}.cont .t{font-size:17px;font-weight:700;margin:2px 0}
 .cont .row2{display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:10px;flex-wrap:wrap}
@@ -161,12 +164,12 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mute);max-height:180px;overf
   <div class="pane" id="st1"><div>
   <div id="contcard"></div>
   <div class="meline"><div class="av" id="meav">?<span class="d on"></span></div><label>Dein Name<input type="text" id="name" maxlength="24" autocomplete="off" placeholder="So sehen dich deine Freunde"></label></div>
-  <div class="lbl" style="display:flex;align-items:center;gap:10px">Soul Link mit <span class="pcseg"><button type="button" data-pc="2">2</button><button type="button" data-pc="3">3</button><button type="button" data-pc="4">4</button></span> Spielern</div>
+  <div class="lbl">Modus</div>
+  <div class="modes"><button type="button" class="md" data-solo="1"><b>Solo</b><small>Normaler Nuzlocke</small></button><button type="button" class="md" data-pc="2"><b>2 Spieler</b><small>Soul Link</small></button><button type="button" class="md" data-pc="3"><b>3 Spieler</b><small>Soul Link</small></button><button type="button" class="md" data-pc="4"><b>4 Spieler</b><small>Soul Link</small></button><button type="button" class="md" data-pc="5"><b>2 vs 2</b><small>Team gegen Team</small></button></div>
   <div class="lbl" id="frhead">Freunde</div>
   <div class="card" id="friends"><span class="muted">Suche im Netzwerk …</span></div>
   <label class="check" style="margin-top:8px"><input type="checkbox" id="autoacc"> <span>Einladungen von Freunden, mit denen ich einen Run habe, automatisch annehmen</span></label>
   <div class="grid c2" style="margin-top:12px">
-   <button class="opt" type="button" data-solo="1"><div><b>Allein spielen</b><small>Normaler Nuzlocke</small></div></button>
    <button class="opt" type="button" data-manual="1" id="manualbtn"><div><b>Von Hand verbinden</b><small>Mit IP und Raum-Code, wie bisher</small></div></button>
   </div>
   <div id="manual" hidden style="margin-top:12px">
@@ -230,9 +233,13 @@ const GAMES={gba:[['e','Pokémon Smaragd','Hoenn · noch im Test','#2e8b57','Sm'
                     ['us','Pokémon Ultra Sonne','Alola · noch im Test','#e0782a','US'],['um','Pokémon Ultra Mond','Alola · noch im Test','#5a3fb0','UM']]};
 let con=null,game=null,mode=null,built=false,EM={};
 let cur=1;const MODE_N={host:'Host',join:'Beitreten',solo:'Solo'};
-let FRSEL=null,JPORT=0,NEWRUN=false,FRS=[],PC=2;   // FRS: gewählte Mitspieler (bei 3–4 Spielern), PC: Spielerzahl
+let FRSEL=null,JPORT=0,NEWRUN=false,FRS=[],PC=2;   // FRS: gewählte Mitspieler (bei 3–4 Spielern), PC: Spielerzahl (5 = 2 vs 2)
+const isVS=()=>PC===5,NPL=()=>PC===5?4:PC;
+const vsSeats=()=>{if(!isVS())return null;const me=$('name').value.trim(),p=FRS.find(f=>f.role==='p'),g=FRS.filter(f=>f.role==='g');
+  if(!p||g.length!==2)return null;return {[me]:'p1',[p.name]:'p2',[g[0].name]:'p3',[g[1].name]:'p4'}};
+const vsReady=()=>!!vsSeats();
 const frNames=()=>(FRS.length?FRS:FRSEL?[FRSEL]:[]).map(f=>f.name);   // NEWRUN: im Startfenster „Neuer Run“ gewählt (wird mit Bereit-Check angelegt)
-function setPC(){document.querySelectorAll('[data-pc]').forEach(b=>b.classList.toggle('on',+b.dataset.pc===PC));
+function setPC(){document.querySelectorAll('[data-pc]').forEach(b=>b.classList.toggle('on',+b.dataset.pc===PC));document.querySelectorAll('[data-solo]').forEach(b=>b.classList.remove('on'));
   fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'players',n:PC})})}
 function _RC_reset(){rcFor='';RC=null}
 function wantNew(){return mode==='host'&&(NEWRUN||needNew())}          // gewählter Freund {id,name,run}; Port aus einer Einladung
@@ -353,7 +360,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     if(r.error)return alertIn(r.error);RM.busy=true;RM.started=false;rmRender();setTimeout(rmPoll,800)}});
 function alertIn(t){const d=document.createElement('div');d.className='err';d.textContent=t;$('rmbody').appendChild(d)}
 async function doStart(rom){const b=$('start');b.disabled=true;
-  const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,launch_pref:$('launch').checked,rom,rc:'rand',new_run:wantNew(),max_players:mode==='host'?PC:undefined})})).json();
+  const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,launch_pref:$('launch').checked,rom,rc:'rand',new_run:wantNew(),max_players:mode==='host'?NPL():undefined,vs_seats:mode==='host'?vsSeats():undefined})})).json();
   b.disabled=false;if(r.error){$('rmodal').hidden=true;showErr(r.error)}else{afterStart();if(r.info)$('runinfo').textContent=r.info}poll()}
 function needNew(){if(!FRSEL||mode!=='host'||!S||!S.run||!S.run.created)return false;const pl=(S.run.players||[]).map(x=>x.toLowerCase()),me=$('name').value.trim().toLowerCase();
   return frNames().some(n=>!pl.includes(n.toLowerCase()))&&pl.some(x=>x!==me)}
@@ -413,7 +420,7 @@ async function poll(){
   S=s;
   try{EM=await (await fetch('/api/emus',{cache:'no-store'})).json()}catch(e){}
   if(!built){built=true;const c=s.settings||{};$('name').value=c.name||'';$('code').value=c.code||'';$('host').value=c.host||'';$('auto').checked=!!c.autostart;$('launch').checked=c.launch_emu!==false;
-    if(c.mode)setMode(c.mode);PC=Math.max(2,Math.min(4,+(c.players||2)));document.querySelectorAll('[data-pc]').forEach(b=>b.classList.toggle('on',+b.dataset.pc===PC));}
+    if(c.mode)setMode(c.mode);PC=Math.max(2,Math.min(4,+(c.players||2)));PC=Math.max(2,Math.min(5,+(c.players||2)));document.querySelectorAll('[data-pc]').forEach(b=>b.classList.toggle('on',+b.dataset.pc===PC));}
   if(document.activeElement&&document.activeElement.closest&&!document.activeElement.closest('#consoles,#games')){renderConsoles();renderGames()}else if(!document.activeElement||document.activeElement===document.body){renderConsoles();renderGames()}
   $('ips').innerHTML=(s.ips.length?s.ips:['(keine – Hamachi/Radmin an?)']).map(ip=>`<code>${esc(ip)}</code>`).join('');
   $('form').hidden=s.running;$('running').hidden=!s.running;
@@ -441,14 +448,15 @@ function fstatus(f){if(!f.online)return'Offline · zuletzt '+ago(f.seen);
 function renderFriends(){const L=FD.friends||[],on=L.filter(f=>f.online).length,me=$('name').value.trim();
   $('meav').firstChild.textContent=(me[0]||'?').toUpperCase();
   $('frhead').textContent=`Freunde${L.length?' · '+on+' online':''}`;
-  let h=L.length?L.map(f=>{const p=plan(f),busy=f.online&&f.status&&f.status!=='idle',w=WAIT&&WAIT.id===f.id,sel=PC>2?FRS.some(x=>x.id===f.id):FRSEL&&FRSEL.id===f.id;
+  let h=L.length?L.map(f=>{const p=plan(f),busy=f.online&&f.status&&f.status!=='idle',w=WAIT&&WAIT.id===f.id,sel=PC>2?FRS.some(x=>x.id===f.id):FRSEL&&FRSEL.id===f.id,role=(FRS.find(x=>x.id===f.id)||{}).role;
     return `<div class="fr${f.online?'':' off'}"><div class="av">${esc((f.name[0]||'?').toUpperCase())}<span class="d ${f.online?busy?'busy':'on':''}"></span></div>
      <div class="who"><b>${esc(f.name)}</b><div class="muted">${fstatus(f)}</div>${f.online?`<div class="plan">Neuer Run – du hostest</div>`:''}</div>
      ${w?`<span class="muted">Warte auf ${esc(f.name)} …</span><button class="btn mini" data-fcancel="${esc(f.id)}" type="button">Abbrechen</button>`
+       :f.online&&isVS()?`<span class="vsb"><button class="btn${role==='p'?' pri':''}" data-fvs="${esc(f.id)}|p" type="button">${role==='p'?'✓ ':''}Partner</button><button class="btn${role==='g'?' pri':''}" data-fvs="${esc(f.id)}|g" type="button">${role==='g'?'✓ ':''}Gegner</button></span>`
        :f.online?`<button class="btn${sel?'':' pri'}" data-fplay="${esc(f.id)}" type="button" style="padding:8px 16px;font-size:13px">${PC>2?(sel?'✓ dabei':'Hinzufügen'):sel?'Gewählt ✓':'Spielen'}</button>`
        :`<button class="x" data-fforget="${esc(f.id)}" type="button" title="Aus der Liste entfernen">✕</button>`}</div>`}).join('')
     :`<div class="muted">${FD.error?esc(FD.error):'Noch niemand gefunden. Freunde erscheinen hier, sobald sie die App im selben Hamachi-Netzwerk offen haben.'}</div>`;
-  if(PC>2&&L.length)h+=`<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;padding-top:10px;border-top:1px solid #222a3d"><span class="muted">${FRS.length} von ${PC-1} Mitspielern gewählt${FRS.length?': '+esc(FRS.map(f=>f.name).join(', ')):''}</span><button class="btn pri" data-fgo="1" type="button"${FRS.length?'':' disabled'}>Weiter →</button></div>`;
+  if(PC>2&&L.length)h+=`<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;padding-top:10px;border-top:1px solid #222a3d"><span class="muted">${isVS()?`Dein Team: du${FRS.filter(f=>f.role==='p').map(f=>' & '+esc(f.name)).join('')} · Gegner: ${esc(FRS.filter(f=>f.role==='g').map(f=>f.name).join(' & ')||'–')} <span style="opacity:.7">(1 Partner + 2 Gegner)</span>`:`${FRS.length} von ${PC-1} Mitspielern gewählt${FRS.length?': '+esc(FRS.map(f=>f.name).join(', ')):''}`}</span><button class="btn pri" data-fgo="1" type="button"${(isVS()?vsReady():FRS.length)?'':' disabled'}>Weiter →</button></div>`;
   if(!me)h+=`<div class="muted" style="margin-top:8px;color:var(--warn)">Gib oben deinen Namen ein – erst dann sehen dich die anderen.</div>`;
   if(FRMSG)h+=`<div class="muted" style="margin-top:8px;color:var(--warn)">${esc(FRMSG)}</div>`;
   setHTML($('friends'),h);renderInv();renderCont();$('autoacc').checked=!!FD.auto}
@@ -501,13 +509,18 @@ async function acceptInv(q){await fetch('/api/friend',{method:'POST',body:JSON.s
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.fplay){const f=(FD.friends||[]).find(x=>x.id===d.fplay);if(!f)return;FRMSG='';
     if(!$('name').value.trim()){FRMSG='Bitte erst deinen Namen eingeben.';return renderFriends()}
-    if(PC>2){const i=FRS.findIndex(x=>x.id===f.id);if(i>=0)FRS.splice(i,1);else if(FRS.length<PC-1)FRS.push({id:f.id,name:f.name});else FRMSG=`Höchstens ${PC-1} Mitspieler.`;return renderFriends()}
+    if(PC>2){const i=FRS.findIndex(x=>x.id===f.id);if(i>=0)FRS.splice(i,1);else if(FRS.length<NPL()-1)FRS.push({id:f.id,name:f.name});else FRMSG=`Höchstens ${PC-1} Mitspieler.`;return renderFriends()}
     // „Spielen“ = NEUER Run mit diesem Freund: Konsole, Spiel und ROM selbst wählen (Weiterspielen geht oben über die Karte)
     FRS=[];FRSEL={id:f.id,name:f.name};JPORT=0;setMode('host');showErr('');NEWRUN=true;
     con=null;game=null;renderConsoles();renderGames();renderFriends();go(2)}
+  else if(d.fvs){const [id,role]=d.fvs.split('|'),f=(FD.friends||[]).find(x=>x.id===id);if(!f)return;FRMSG='';
+    const cur=FRS.find(x=>x.id===id);FRS=FRS.filter(x=>x.id!==id);
+    if(!cur||cur.role!==role){if(role==='p')FRS=FRS.filter(x=>x.role!=='p');
+      if(role==='g'&&FRS.filter(x=>x.role==='g').length>=2){FRMSG='Schon 2 Gegner gewählt.';if(cur)FRS.push(cur)}else FRS.push({id:f.id,name:f.name,role})}
+    renderFriends()}
   else if(d.fcancel){WAIT=null;renderFriends()}
   else if(d.pc){PC=+d.pc;FRS=[];FRSEL=null;FRMSG='';setPC();renderFriends()}
-  else if(d.fgo){if(!FRS.length)return;if(!$('name').value.trim()){FRMSG='Bitte erst deinen Namen eingeben.';return renderFriends()}
+  else if(d.fgo){if(!FRS.length||(isVS()&&!vsReady()))return;if(isVS())FRS.sort((a,b)=>(a.role==='p'?0:1)-(b.role==='p'?0:1));if(!$('name').value.trim()){FRMSG='Bitte erst deinen Namen eingeben.';return renderFriends()}
     FRSEL=FRS[0];JPORT=0;setMode('host');showErr('');NEWRUN=true;con=null;game=null;renderConsoles();renderGames();renderFriends();go(2)}
   else if(d.cont!=null){doCont(d.cont)}
   else if(d.fforget){await fetch('/api/friend',{method:'POST',body:JSON.stringify({act:'forget',id:d.fforget})});loadFriends()}
@@ -529,7 +542,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
   if(d.con){setCon(d.con);go(3)}
   else if(d.game){setGame(d.game);go(4)}
   else if(d.mode){FRSEL=null;JPORT=0;setMode(d.mode);stages()}
-  else if(d.solo){if(!$('name').value.trim())return showErr('Bitte deinen Namen eingeben.');showErr('');FRSEL=null;JPORT=0;setMode('solo');go(2)}
+  else if(d.solo){if(!$('name').value.trim())return showErr('Bitte deinen Namen eingeben.');document.querySelectorAll('.md').forEach(x=>x.classList.toggle('on',x===b));showErr('');FRSEL=null;JPORT=0;setMode('solo');go(2)}
   else if(d.manual){$('manual').hidden=!$('manual').hidden;if(!$('manual').hidden&&mode==='solo')mode=null;pressed('[data-mode]','mode',mode)}
   else if(d.step){showErr('');go(+d.step)}
   else if(d.back){showErr('');go(cur-1)}
@@ -569,7 +582,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('button')
     if(!mode)return showErr('Bitte Host, Beitreten oder Solo wählen.');if(!$('name').value.trim())return showErr('Bitte deinen Namen eingeben.');
     if(mode==='join'&&!$('host').value.trim())return showErr('Bitte die IP des Hosts eingeben.');
     b.disabled=true;
-    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,launch_pref:$('launch').checked,rom:$('launch').checked?chosenRom():'',rc:rcSel,new_run:wantNew(),max_players:mode==='host'?PC:undefined})})).json();
+    const r=await (await fetch('/api/start',{method:'POST',body:JSON.stringify({mode,game,name:$('name').value.trim(),code:$('code').value.trim(),host:$('host').value.trim(),port:JPORT||undefined,autostart:$('auto').checked,launch:$('launch').checked&&!!(ES[con]||{}).ok,launch_pref:$('launch').checked,rom:$('launch').checked?chosenRom():'',rc:rcSel,new_run:wantNew(),max_players:mode==='host'?NPL():undefined,vs_seats:mode==='host'?vsSeats():undefined})})).json();
     b.disabled=false;if(r.error)showErr(r.error);else{afterStart();if(r.info)$('runinfo').textContent=r.info}poll()}});
 document.addEventListener('click',e=>{const a=e.target.closest('[data-openemu]');if(!a)return;e.preventDefault();$('emupanel').hidden=false;loadEmus();window.scrollTo({top:0,behavior:'smooth'})});
 $('name').addEventListener('input',stages);

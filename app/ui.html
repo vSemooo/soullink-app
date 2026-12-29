@@ -87,6 +87,12 @@ h2.sec:first-child{margin-top:0}
 /* Paare */
 .pair{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 130px minmax(0,1fr);align-items:center;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c,#444);border-radius:12px;margin-bottom:9px;padding:6px 12px;min-height:72px}
 .pair.solo{grid-template-columns:minmax(0,1fr) 130px}
+.race{background:var(--card,#121624);border:1px solid #222a3d;border-radius:14px;padding:12px 14px;margin:0 0 14px}
+.race .rh{font-weight:700;margin-bottom:8px}.race .rg{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center}
+.race .rteam{background:#0e1220;border:1px solid #222a3d;border-radius:10px;padding:10px}.race .rteam.win{border-color:#e0b84a}
+.race .rn{font-weight:700;margin-bottom:4px}.race .rs{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:#aab2c8}.race .rs b{color:#fff}.race .rs b.d{color:#ff6b7a}
+.race .vs{font-weight:800;color:#8a93ab}.sec.tmh{margin-top:18px}
+@media(max-width:860px){.race .rg{grid-template-columns:1fr}.race .vs{text-align:center}}
 .pair.multi{grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:4px 10px}
 .pair.multi .link{grid-column:1/-1;display:flex;align-items:center;gap:6px;text-align:left;padding:0 0 4px;border:0}
 .pair.multi .link .ch{display:inline}
@@ -303,7 +309,15 @@ const STAT_SOLO={verbunden:'gefangen',wartet:'offen',laufend:'Kampf läuft',verp
 const STAT=()=>S&&S.solo?STAT_SOLO:STAT_SL;
 const PAL_TEAM=['#e5484d','#3e8ef7','#a35cf0','#f5a524','#30a46c','#e054a8'];
 const PAL_REST=['#14b8c4','#c2a37a','#8fd14f','#7b8cff','#ff8a65','#d4c22a','#b0bec5','#ad7bd6'];
-const SLOTS=()=>S&&S.solo?['p1']:(S&&S.slots&&S.slots.length>=2?S.slots:['p1','p2']);
+let TS=null;   // 2 vs 2: gerade gezeichnetes Team (sonst alle Spieler)
+const SLOTS=()=>S&&S.solo?['p1']:TS||(S&&S.slots&&S.slots.length>=2?S.slots:['p1','p2']);
+const VS=()=>!!(S&&S.vs&&!S.solo);
+const TEAMS=()=>VS()?[['p1','p2'],['p3','p4']]:[SLOTS()];
+const teamOf=k=>TEAMS().find(t=>t.includes(k))||SLOTS();
+const ST=a=>VS()&&a.status_t&&TS?a.status_t[TS[0]==='p1'?0:1]:a.status;   // Status des Gebiets für das Team
+const tName=t=>t.map(k=>(S.players[k]||{}).name||'?').join(' & ');
+function perTeam(fn){if(!VS())return fn();
+  return TEAMS().map((t,i)=>{TS=t;try{return `<h2 class="sec tmh"><span>Team ${i+1} · ${esc(tName(t))}</span></h2>`+fn()}finally{TS=null}}).join('')}
 const ALLS=['p1','p2','p3','p4'];
 const MULTI=()=>!S.solo&&SLOTS().length>2;      // 3 oder 4 Spieler: Spalten statt links/rechts
 let PCOL={};
@@ -311,14 +325,14 @@ function code(){const m=location.hash.match(/code=([^&]*)/);if(m){store.set('sl_
 code();
 function eggName(l){const g=(G.egg_givers||{})[l];return g?(g.startsWith('Ei')?g:'Ei von '+g):(G.locations[l]?'Ei ('+G.locations[l]+')':'Ei')}
 function locName(l){return l==null?'–':l===-1?'Starter':l>=200000?((G.locations[l-200000]||'').trim()&&l>200000?'Geschenk ('+G.locations[l-200000]+')':'Geschenk'):l>=100000?eggName(l-100000):l>=2000?'Umherstreifer':l>=1000?(G.locations[l-1000]??'')+' (Static)':(G.locations[l]??`Gebiet ${l}`)}
-function areaOf(pid){for(const a of S.areas)for(const k of ALLS)if(a[k]&&a[k].pid===pid){const os=SLOTS().filter(o=>o!==k);
+function areaOf(pid){for(const a of S.areas)for(const k of ALLS)if(a[k]&&a[k].pid===pid){const os=(VS()?teamOf(k):SLOTS()).filter(o=>o!==k);
     const bad=os.map(o=>a[o]).find(x=>!x||x.dead||x.result!=='gefangen');
     return {a,slot:k,e:a[k],other:os[0],others:os,partner:os.length===1?a[os[0]]:(bad===undefined?a[os[0]]:bad),missing:os.filter(o=>!a[o])}}
   for(const a of S.areas){const x=(a.extra||[]).find(x=>x.pid===pid);if(x)return {a,e:x,extra:true,note:x.note||'zählt nicht'}}return null}
 function inTeam(k,pid){return (S.players[k]?.team||[]).find(m=>m.pid===pid)}
 function inBox(k,pid){return (S.players[k]?.box||[]).find(m=>m.pid===pid)}
 function buildColors(){PCOL={};let i=0,j=0;
-  const live=S.areas.filter(a=>a.status==='verbunden'||(S.solo&&a.p1&&a.p1.result==='gefangen'&&!a.p1.dead));
+  const live=S.areas.filter(a=>(a.status_t||[a.status]).includes('verbunden')||(S.solo&&a.p1&&a.p1.result==='gefangen'&&!a.p1.dead));
   const t=a=>SLOTS().some(k=>a[k]&&inTeam(k,a[k].pid));
   for(const a of live.filter(t).sort((x,y)=>x.order-y.order))PCOL[a.label]=PAL_TEAM[i++%PAL_TEAM.length];
   for(const a of live.filter(a=>!t(a)).sort((x,y)=>x.order-y.order))PCOL[a.label]=PAL_REST[j++%PAL_REST.length]}
@@ -396,7 +410,8 @@ function playerCard(k){const p=S.players[k];
   const nb=cap?cap.badges:0;const other=S.players[SLOTS().find(o=>o!==k)];const ob=other&&other.cap?other.cap.badges:nb;
   const manual=GEN6.includes(G.game)&&!(cap&&cap.auto);
   const badges=hgReg(cap)!=null?regBadges([cap]):cap?`<div class="badges${manual?' man':''}" title="${manual?'Orden: zum Eintragen anklicken':nb+' Orden'}">${Array.from({length:cap.n||8},(_,i)=>{const bi=BADGE_SET[G.game||'platin']?(i<nb?' bi':' bi m'):'';return manual?`<button class="bd${i<nb?' g':''}${bi}" data-badge="${k}|${i+1===nb?i:i+1}" aria-label="${i+1} Orden">${bimg(i,i<nb)}</button>`:`<span class="${i<nb?'g':''}${bi}">${bimg(i,i<nb)}</span>`}).join('')}</div>`:'';
-  const role=S.solo?'':k==='p1'?'Host':'Partner';
+  const me=ALLS.find(x=>((S.players[x]||{}).name||'').toLowerCase()===ME);
+  const role=S.solo?'':k==='p1'?'Host':VS()&&me&&!teamOf(me).includes(k)?'Gegner':'Partner';
   return `<div class="pl"><h3><span class="dot ${dotCls(p)}"></span>${esc(p.name)} <small>${role}</small>
     ${v.length?`<button class="tag warn" data-vio="${k}">⚠ ${v.length===1?esc(v[0].t||v[0]):v.length+' Regelverstöße'}</button>`:`<span class="tag ok">Alles regelkonform</span>`}</h3>
     <div class="stats">${S.solo?badges:''}${cap&&S.solo?`<span>Level-Cap <b>${esc(cap.rest)}/${esc(cap.cap)}</b></span>`:''}${S.solo?leagueHtml(cap):''}<span title="Gestorben bei ${esc(p.name)} (ohne Seelenband-Tode)">Tode <b>${p.deaths||0}</b></span></div>
@@ -478,19 +493,25 @@ function starterCard(){if(!['us','um'].includes(G.game))return '';
     fetch('/api/starters?game='+G.game).then(r=>r.json()).then(j=>{if(j&&j.starters){STARTERS.v=j.starters;render()}}).catch(()=>{})}
   if(!STARTERS.v)return '';
   return `<div class="stc"><div class="hd">Starter in deiner ROM</div><div class="sub">Das Spiel zeigt die normalen Starter – du bekommst aber:</div><div class="sg">${STARTERS.v.map(x=>`<div class="sc"><div class="o">${img(x.orig)}<span>${esc(spName(x.orig))}</span></div><div class="ar">→</div><div class="r">${img(x.species)}<b>${esc(spName(x.species))}</b></div></div>`).join('')}</div></div>`}
-function renderTeam(){
+function raceBar(){const R=S.race;if(!R)return '';const W=S.vs_win;
+  const col=(t,i)=>`<div class="rteam${W&&W.team===i?' win':''}"><div class="rn">${W&&W.team===i?'🏆 ':''}Team ${i+1} · ${esc(t.name)}</div>
+    <div class="rs"><span><b>${t.badges}</b>/8 Orden</span><span><b>${t.links}</b> Paare</span><span><b class="d">${t.deaths}</b> Tode</span>${t.champ?'<span class="st fight">Champ besiegt</span>':''}</div></div>`;
+  const lead=W?'':R[0].badges!==R[1].badges?R[R[0].badges>R[1].badges?0:1]:null;
+  return `<div class="race"><div class="rh">${W?(W.why==='champ'?`Team ${W.team+1} hat das Rennen gewonnen!`:`Team ${2-W.team} ist raus – Team ${W.team+1} gewinnt`):'Wettrennen · wer zuerst den Champ besiegt'}${lead?` <span class="sub">· vorne: ${esc(lead.name)}</span>`:''}</div><div class="rg">${R.map(col).join('<div class="vs">vs</div>')}</div></div>`}
+function renderTeam(){$('main').innerHTML=alertsHtml()+raceBar()+perTeam(teamHtml)}
+function teamHtml(){
   const ks=SLOTS();
-  let h=alertsHtml()+(S.solo?'':duoBar())+`<div class="players${S.solo?' solo':''}${ks.length>2?' n'+ks.length:''}">${ks.map(playerCard).join('')}</div>`;
+  let h=(S.solo?'':duoBar())+`<div class="players${S.solo?' solo':''}${ks.length>2?' n'+ks.length:''}">${ks.map(playerCard).join('')}</div>`;
   const rows=teamRows();
   h+=`<h2 class="sec"><span>Team${S.solo?'':MULTI()?' · Seelenband-Gruppen':' · Seelenband-Paare'}</span><span>${rows.length} / 6</span></h2>`+starterCard();
   if(!rows.length)h+=`<div class="empty">Noch kein Team erkannt. Sobald der Tracker euer Spiel gefunden hat, erscheinen die Pokémon hier – paarweise nebeneinander.</div>`;
   if(rows.length)h+=`<div class="sub" style="margin:-4px 0 8px">Auf ein Paar klicken für Details (Wesen, Werte, Entwicklung …).</div>`;
   for(const r of rows){const c=colOf(r.a);const key=(r.l||r.r||{}).pid;const open=teamOpen===key;
     const multi=MULTI(),sides=S.solo?[monSide('p1',r.l,false,r.ghostL)]:ks.map((k,i)=>monSide(k,r.ms[k]||null,!multi&&i===1,multi?(r.gh[k]||'–'):(i===0?r.ghostL:r.ghostR)));
-    h+=groupRow(`${r.a&&(r.a.status==='tot'||lostA(r.a))?' dead':''}${open?' open':''}`,{style:';cursor:pointer',a:` data-trow="${key}"`},c,esc(r.a?r.a.name:r.an||'ohne Gebiet'),'⛓',sides);
+    h+=groupRow(`${r.a&&(ST(r.a)==='tot'||lostA(r.a))?' dead':''}${open?' open':''}`,{style:';cursor:pointer',a:` data-trow="${key}"`},c,esc(r.a?r.a.name:r.an||'ohne Gebiet'),'⛓',sides);
     if(open){const ms=S.solo?[['p1',r.l]]:ks.map(k=>[k,r.ms[k]||null]);
       h+=`<div class="dgrid ext${S.solo?' solo':''}" style="--c:${c};--n:${ms.length}">${ms.map(([k,m])=>`<div>${m?monCard(m,S.players[k]?.cap?.cap,true):'<div class="empty">–</div>'}</div>`).join('')}</div>`}}
-  $('main').innerHTML=h}
+  return h}
 function liveCard(k){const p=S.players[k];if(!p)return '';
   // Nur anzeigen, wenn die Begegnung gefangen werden darf (bzw. Shiny). Sonst nichts – außer das Gebiet
   // ist bei X/Y unbekannt, dann die Auswahl von Hand.
@@ -546,8 +567,8 @@ function renderGebiete(){
       ${(a.extra||[]).length?`<div class="r" style="display:grid;gap:6px"><b>Weitere Begegnungen (zählen nicht):</b>${a.extra.map((x,i)=>`<div class="r"><span>${esc(S.players[x.slot]?.name||x.slot)}: ${esc(x.nick||x.name)} Lv. ${esc(x.level)} <span class="sub">(${esc(x.note||'extra')}, ${esc(RES[x.result]||x.result)})</span></span><button class="btn" data-promote="${esc(key)}|${i}">Doch zählen</button><button class="btn" data-move="${esc(key)}||${i}">Verschieben ↓</button></div>`).join('')}</div>`:''}
       <div class="r"><b>Verschieben nach:</b><select id="mv_kind_${esc(key)}" style="width:auto">${kindOpts((mvSel[key]||{}).kind)}</select><select id="mv_loc_${esc(key)}" style="width:auto;max-width:240px">${locOpts((mvSel[key]||{}).loc??(a.label>=0&&a.label<1000?a.label:null))}</select><span class="sub">dann beim Eintrag „Verschieben ↓“ klicken</span></div>
       <div class="r"><b>Status:</b><select data-ovr="${esc(key)}"><option value="">automatisch</option>${Object.entries(STAT()).map(([s,l])=>`<option value="${s}"${a.override===s?' selected':''}>${l}</option>`).join('')}</select></div></div></td></tr>`:'';
-    return `<tr><td><span class="sw" style="--c:${a.status==='verbunden'?colOf(a):'transparent'}"></span>${esc(a.name)}</td>${ks.map(k=>`<td>${cell(a,k)}</td>`).join('')}
-      <td><span class="stt ${a.status}">${esc(STAT()[a.status]||a.status)}</span></td><td><button class="btn" data-open="${esc(key)}">${open?'Schließen':'Bearbeiten'}</button></td></tr>${menu}`}).join('')}</tbody></table>`;
+    return `<tr><td><span class="sw" style="--c:${(a.status_t||[a.status]).includes('verbunden')?colOf(a):'transparent'}"></span>${esc(a.name)}</td>${ks.map(k=>`<td>${cell(a,k)}</td>`).join('')}
+      <td>${a.status_t?a.status_t.map((x,i)=>`<span class="stt ${x}" title="Team ${i+1}">${i+1}: ${esc(STAT()[x]||x)}</span>`).join('<br>'):`<span class="stt ${a.status}">${esc(STAT()[a.status]||a.status)}</span>`}</td><td><button class="btn" data-open="${esc(key)}">${open?'Schließen':'Bearbeiten'}</button></td></tr>${menu}`}).join('')}</tbody></table>`;
   const ae=document.activeElement;const keepForm=ae&&$('manualform')&&$('manualform').contains(ae);
   const formHtml=keepForm?null:`<div class="card form" id="manualform"><h2 class="sec" style="margin:0"><span>Begegnung nachtragen</span></h2>
     <span class="sub">Für Begegnungen, die der Tracker nicht gesehen hat. Eigene Pokémon stehen oben in der Liste – dann wird das echte übernommen.</span>
@@ -619,12 +640,13 @@ function monCard(m,cap,noHead){const x=areaOf(m.pid),c=x?colOf(x.a):'#3a4260',N=
   if(DV.att&&m.moves)h+='<div class="moves">'+m.moves.map((mv,j)=>mv?`<span>${esc((G.moves||[])[mv]||mv)}<em>${m.pp?m.pp[j]:''} AP</em></span>`:'').join('')+'</div>';
   return h+'</div>'}
 // Soul Link: einer gefangen, der Partner nicht → zählt als tot (Friedhof, nicht im Todeszähler)
-const lostA=a=>!S.solo&&a.status==='verpasst'&&SLOTS().some(k=>a[k]&&a[k].result==='gefangen'&&!a[k].dead);
-function renderBox(){const ks=SLOTS().filter(k=>S.players[k]);let rows=[];
+const lostA=a=>!S.solo&&ST(a)==='verpasst'&&SLOTS().some(k=>a[k]&&a[k].result==='gefangen'&&!a[k].dead);
+function renderBox(){$('main').innerHTML=alertsHtml()+perTeam(boxHtml)}
+function boxHtml(){const ks=SLOTS().filter(k=>S.players[k]);let rows=[];
   for(const a of S.areas){
     if(S.solo){const e=a.p1;if(!e||e.result!=='gefangen'||e.dead)continue;const m=inBox('p1',e.pid);if(m)rows.push({a,ms:[m]});continue}
-    if(a.status!=='verbunden')continue;const ms=SLOTS().map(k=>inBox(k,a[k]?.pid));if(ms.every(Boolean))rows.push({a,ms})}
-  let h=alertsHtml()+`<h2 class="sec"><span>Box · lebende ${S.solo?'Pokémon':'Paare'}</span><span>${rows.length}</span></h2>`;
+    if(ST(a)!=='verbunden')continue;const ms=SLOTS().map(k=>inBox(k,a[k]?.pid));if(ms.every(Boolean))rows.push({a,ms})}
+  let h=`<h2 class="sec"><span>Box · lebende ${S.solo?'Pokémon':'Paare'}</span><span>${rows.length}</span></h2>`;
   if(!rows.length)h+=`<div class="empty">Keine lebenden ${S.solo?'Pokémon':'Paare'} in der Box. Tote stehen im Friedhof.</div>`;
   for(const r of rows){const open=bankOpen===r.a.label;
     const sk=SLOTS();h+=groupRow(open?' open':'',{style:';cursor:pointer',a:` data-brow="${r.a.label}"`},colOf(r.a),esc(r.a.name),'⛓',r.ms.map((m,i)=>monSide(sk[i],m,!MULTI()&&i===1)));
@@ -632,22 +654,23 @@ function renderBox(){const ks=SLOTS().filter(k=>S.players[k]);let rows=[];
   // alle übrigen Box-Pokémon (ohne lebendes Paar): Partner fehlt, gesperrt, ohne Gebiet …
   const shown=new Set(rows.flatMap(r=>r.ms.map(m=>m.pid)));
   for(const k of ks){const rest=(S.players[k].box||[]).filter(m=>!shown.has(m.pid)&&!m.is_egg);
-    const alive=rest.filter(m=>{const x=areaOf(m.pid);return !(x&&(x.e.dead||x.a.status==='tot'||(!x.extra&&lostA(x.a))))});
+    const alive=rest.filter(m=>{const x=areaOf(m.pid);return !(x&&(x.e.dead||ST(x.a)==='tot'||(!x.extra&&lostA(x.a))))});
     if(!alive.length)continue;
     h+=`<h2 class="sec"><span>Box${S.solo?'':' · '+esc(S.players[k].name)} · ohne lebendes Paar</span><span>${alive.length}</span></h2>`;
     for(const m of alive){const x=areaOf(m.pid);
       const why=!x?'keinem Gebiet zugeordnet':x.extra?'zählt nicht ('+x.note+')':S.solo?'':(x.missing&&x.missing.length&&MULTI())?'Partner fehlen noch':x.partner?(x.partner.dead?'Partner tot':x.partner.result!=='gefangen'?'Partner: '+(RES[x.partner.result]||x.partner.result):'Partner nicht in der Box'):'Partner fehlt noch';
       h+=`<div class="pair solo" style="--c:${x&&!x.extra?colOf(x.a):'#3a4260'}">${monSide(k,m,false)}<div class="link"><div class="ch">⛓</div>${esc(x?x.a.name:'ohne Gebiet')}${why?`<br><span style="color:var(--warn)">${esc(why)}</span>`:''}</div></div>`}}
-  $('main').innerHTML=h}
+  return h}
 
 /* ---------- Friedhof ---------- */
-function renderFriedhof(){const rows=S.areas.filter(a=>a.status==='tot'||lostA(a)||SLOTS().some(k=>a[k]&&a[k].dead));
+function renderFriedhof(){$('main').innerHTML=perTeam(graveHtml)}
+function graveHtml(){const rows=S.areas.filter(a=>ST(a)==='tot'||lostA(a)||SLOTS().some(k=>a[k]&&a[k].dead));
   let h=`<h2 class="sec"><span>Friedhof</span><span>${rows.length}</span></h2>`;
   if(!rows.length)h+='<div class="empty">Noch niemand gestorben. So soll es bleiben.</div>';
   for(const a of rows){const side=(k,r)=>{const e=a[k];if(!e)return `<div class="mon${r?' r':''}"><div class="info ghost">–</div></div>`;
       return `<div class="mon${r?' r':''}"><div class="pic">${img(e.species)}</div><div class="info"><div class="n">${esc(e.nick||e.name)}</div><div class="l">Lv. ${esc(e.level)} · ${esc(e.dead?(e.dead_cause||'tot'):e.result==='gefangen'&&lostA(a)?'Partner nicht gefangen':RES[e.result]||e.result)}</div></div></div>`};
     h+=groupRow(' dead',{},'#555',esc(a.name),'✝',S.solo?[side('p1')]:SLOTS().map((k,i)=>side(k,!MULTI()&&i===1)))}
-  $('main').innerHTML=h}
+  return h}
 
 /* ---------- Details ---------- */
 const DT=[['wesen','Wesen'],['freund','Freundschaft'],['iv','IS'],['ev','EVs'],['wert','Werte'],['att','Attacken'],['evo','Entwicklung'],['extra','Fähigkeit & Item']];

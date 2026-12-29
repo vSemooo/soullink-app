@@ -89,12 +89,17 @@ class Run:
             if p["name"].lower() == name.lower():
                 return k
         host = (self.s.get("host") or "").lower()
+        seat = (self.s.get("seats") or {}).get(name.lower())      # 2 vs 2: vom Host festgelegte Plätze
+        if seat in SLOTS and seat not in self.s["players"] and not self.s.get("solo"):
+            self.s["players"][seat] = {"name": name, "team": [], "seen": 0, "map": None, "battle": None}
+            self.log(seat, f"{name} ist dem Run beigetreten.")
+            return seat
         if host and not self.s.get("solo"):
             pl = self.s["players"]
             slots = self.slots()
             if name.lower() == host:
                 # Host kommt nach den Partnern: alle eine Stelle nach hinten, solange der Run noch leer ist
-                if "p1" in pl and not self.s.get("areas"):
+                if "p1" in pl and not self.s.get("areas") and not self.s.get("seats"):
                     free = next((k for k in slots if k not in pl), None)
                     if free:
                         order_ = list(slots)
@@ -107,6 +112,8 @@ class Run:
                 order = slots
             else:
                 order = tuple(k for k in slots if k != "p1") if "p1" not in pl else slots
+            taken = set((self.s.get("seats") or {}).values())
+            order = tuple(k for k in order if k not in taken) + tuple(k for k in order if k in taken)
             for k in order:
                 if k not in pl:
                     pl[k] = {"name": name, "team": [], "seen": 0, "map": None, "battle": None}
@@ -159,15 +166,50 @@ class Run:
             n = int(self.s.get("max_players") or 2)
         except (TypeError, ValueError):
             n = 2
+        if self.s.get("vs"):
+            return 4
         n = max(n, len([k for k in self.s.get("players", {}) if k in SLOTS]))   # nie weniger als schon da sind
         return max(2, min(4, n))
 
     def slots(self):
         return SLOTS[:self.nmax()]
 
+    def vs(self):
+        """2 vs 2: zwei Teams (p1+p2 gegen p3+p4), Seelenband nur innerhalb des Teams."""
+        return bool(self.s.get("vs")) and not self.s.get("solo")
+
+    def teams(self):
+        return [("p1", "p2"), ("p3", "p4")] if self.vs() else [tuple(self.slots())]
+
+    def team(self, slot):
+        return next((t for t in self.teams() if slot in t), (slot,))
+
     def others(self, slot):
-        """Alle Seelenband-Partner dieses Spielers (bei 2 Spielern genau einer)."""
-        return [k for k in self.slots() if k != slot]
+        """Alle Seelenband-Partner dieses Spielers (bei 2 Spielern genau einer, bei 2 vs 2 der Teampartner)."""
+        return [k for k in self.team(slot) if k != slot]
+
+    def team_name(self, i):
+        t = self.teams()[i]
+        return " & ".join(self.s["players"].get(k, {}).get("name", "?") for k in t)
+
+    def vs_check(self):
+        """Wettrennen: das Team, dessen Spieler alle den Champ besiegt haben, gewinnt (das erste zählt).
+        Fällt ein Team aus (Game Over), gewinnt das andere."""
+        if not self.vs() or self.s.get("vs_win"):
+            return
+        pl = self.s["players"]
+        go = self.s.get("gameover")
+        for i, t in enumerate(self.teams()):
+            if all(k in pl and pl[k].get("champ") for k in t):
+                self.s["vs_win"] = {"team": i, "t": time.time(), "why": "champ"}
+                self.log(None, f"🏆 Team {self.team_name(i)} hat zuerst den Champ besiegt und gewinnt das Rennen!")
+                return
+        if go and go.get("slot"):
+            lose = next(i for i, t in enumerate(self.teams()) if go["slot"] in t) if any(go["slot"] in t for t in self.teams()) else None
+            if lose is not None:
+                win = 1 - lose
+                self.s["vs_win"] = {"team": win, "t": time.time(), "why": "gameover"}
+                self.log(None, f"🏆 Team {self.team_name(lose)} ist raus (Game Over) – Team {self.team_name(win)} gewinnt!")
 
     def names_of(self, slots):
         known = [self.pname(k) for k in slots if k in self.s.get("players", {})]
@@ -440,7 +482,7 @@ class Run:
 
     def owned_families(self, slot):
         st = self.s["settings"]
-        slots = self.slots() if st.get("dupes_partner") else (slot,)
+        slots = self.team(slot) if st.get("dupes_partner") else (slot,)
         out = set()
         for a in self.s["areas"].values():
             for sl in slots:
@@ -929,6 +971,17 @@ class Run:
         t = act.get("type")
         a = self.s["areas"].get(str(act.get("area"))) if act.get("area") is not None else None
         slot = act.get("slot")
+        if t == "vs_setup":
+            if act.get("off"):
+                self.s["vs"] = False
+                self.s.pop("seats", None)
+                return {}
+            if self.s.get("solo"):
+                return {"error": "Ein Solo-Run kann kein 2 vs 2 sein."}
+            seats = {str(n).lower(): sl for n, sl in (act.get("seats") or {}).items() if sl in SLOTS}
+            self.s["vs"], self.s["max_players"], self.s["seats"] = True, 4, seats
+            self.log(None, "2 vs 2: zwei Soul-Link-Teams im Wettrennen – wer zuerst den Champ besiegt, gewinnt.")
+            return {}
         if t == "max_players":
             try:
                 n = int(act.get("n"))
@@ -1146,45 +1199,52 @@ def view(run):
     for a in sorted(s["areas"].values(), key=lambda x: x["order"]):
         if a["label"] == -2:
             continue
-        status = pair_status(a, s.get("solo"), SL)
+        TEAMS = run.teams()
+        st_t = [pair_status(a, s.get("solo"), T) for T in TEAMS]
+        status = st_t[0] if len(TEAMS) == 1 else ("verbunden" if all(x == "verbunden" for x in st_t)
+                                                  else "tot" if all(x == "tot" for x in st_t) else
+                                                  next((x for x in ("laufend", "wartet", "verpasst", "tot") if x in st_t), st_t[0]))
         row = dict(a)
         row["status"] = status
+        if len(TEAMS) > 1:
+            row["status_t"] = st_t
         for slot in SL:
             e = a.get(slot)
             row[slot + "_team"] = bool(e and e["pid"] in team_pids.get(slot, set()))
         areas.append(row)
-        ins = [k for k in SL if row[k + "_team"]]
-        outs = [k for k in SL if not row[k + "_team"]]
-        if ins:
-            if status in ("tot", "verpasst"):
-                for slot in ins:
-                    if True:
-                        e = a[slot]
-                        illegal[slot].append(e)
-                        pw[slot].append({"t": f"{e['nick'] or e['name']} ist {'tot' if status == 'tot' else 'gesperrt (Partner fehlt)'} und im Team",
-                                         "tip": f"{e['nick'] or e['name']} in die Box legen."})
-                        warnings.append(f"{run.pname(slot)}: {e['nick'] or e['name']} ({a['name']}) ist "
-                                        f"{'tot' if status == 'tot' else 'nicht verbunden (Gebiet verloren)'} und darf nicht im Team sein.")
-            elif status == "verbunden":
-                pairs_in_team.append(a)
-                if st["team_sync"] and outs and not s.get("solo"):
-                    for so in outs:
-                        mismatch.append((a, ins[0], so))
-            elif status in ("wartet", "laufend"):
-                for slot in ins:
-                    e = a[slot]
-                    miss = [k for k in run.others(slot) if not (a.get(k) and a[k].get("result") == "gefangen")]
-                    if a["label"] >= EGG_BASE and all(
-                            any(m.get("is_egg") and m.get("egg") == a["label"] - EGG_BASE
-                                for m in s["players"].get(k, {}).get("team", []) + s["players"].get(k, {}).get("box", []))
-                            for k in miss):
-                        continue        # Partner haben das gleiche Ei, es ist nur noch nicht geschlüpft
-                    who = run.names_of(miss)
-                    illegal[slot].append(e)
-                    pw[slot].append({"t": f"{e['nick'] or e['name']} hat noch nicht alle Partner",
-                                     "tip": f"Erst benutzen, wenn {who} in {a['name']} auch gefangen {'hat' if len(miss) == 1 else 'haben'}."})
-                    warnings.append(f"{run.pname(slot)}: {e['nick'] or e['name']} ({a['name']}) hat noch nicht alle Partner – "
-                                    f"erst benutzen, wenn {who} dort auch gefangen {'hat' if len(miss) == 1 else 'haben'}.")
+        for T, status in zip(TEAMS, st_t):
+          ins = [k for k in T if row[k + "_team"]]
+          outs = [k for k in T if not row[k + "_team"]]
+          if ins:
+              if status in ("tot", "verpasst"):
+                  for slot in ins:
+                      if True:
+                          e = a[slot]
+                          illegal[slot].append(e)
+                          pw[slot].append({"t": f"{e['nick'] or e['name']} ist {'tot' if status == 'tot' else 'gesperrt (Partner fehlt)'} und im Team",
+                                           "tip": f"{e['nick'] or e['name']} in die Box legen."})
+                          warnings.append(f"{run.pname(slot)}: {e['nick'] or e['name']} ({a['name']}) ist "
+                                          f"{'tot' if status == 'tot' else 'nicht verbunden (Gebiet verloren)'} und darf nicht im Team sein.")
+              elif status == "verbunden":
+                  pairs_in_team.append(a)
+                  if st["team_sync"] and outs and not s.get("solo"):
+                      for so in outs:
+                          mismatch.append((a, ins[0], so))
+              elif status in ("wartet", "laufend"):
+                  for slot in ins:
+                      e = a[slot]
+                      miss = [k for k in run.others(slot) if not (a.get(k) and a[k].get("result") == "gefangen")]
+                      if a["label"] >= EGG_BASE and all(
+                              any(m.get("is_egg") and m.get("egg") == a["label"] - EGG_BASE
+                                  for m in s["players"].get(k, {}).get("team", []) + s["players"].get(k, {}).get("box", []))
+                              for k in miss):
+                          continue        # Partner haben das gleiche Ei, es ist nur noch nicht geschlüpft
+                      who = run.names_of(miss)
+                      illegal[slot].append(e)
+                      pw[slot].append({"t": f"{e['nick'] or e['name']} hat noch nicht alle Partner",
+                                       "tip": f"Erst benutzen, wenn {who} in {a['name']} auch gefangen {'hat' if len(miss) == 1 else 'haben'}."})
+                      warnings.append(f"{run.pname(slot)}: {e['nick'] or e['name']} ({a['name']}) hat noch nicht alle Partner – "
+                                      f"erst benutzen, wenn {who} dort auch gefangen {'hat' if len(miss) == 1 else 'haben'}.")
     nm = lambda e: e.get("nick") or e.get("name") or run.species_name(e.get("species", 0))
     # ---- Seelenband: konkrete Tausch-Vorschläge ----
     team_size = {k: len(p.get("team", [])) for k, p in s["players"].items()}
@@ -1319,6 +1379,16 @@ def view(run):
     counts = {}
     for r in areas:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
+    race = None
+    if run.vs():
+        race = []
+        for i, T in enumerate(run.teams()):
+            ps = [s["players"].get(k, {}) for k in T]
+            race.append({"slots": list(T), "name": run.team_name(i),
+                         "badges": min(((caps_view.get(k) or {}).get("badges") or 0) for k in T),
+                         "links": sum(1 for r in areas if r.get("status_t", [None, None])[i] == "verbunden"),
+                         "deaths": sum(1 for a in s["areas"].values() for k in T for e in [a.get(k)] if e and e.get("dead") and e.get("dead_cause") != "Seelenband"),
+                         "champ": all(p.get("champ") for p in ps)})
     deaths = {k: sum(1 for a in s["areas"].values() for e in [a.get(k)]
                      if e and e.get("dead") and e.get("dead_cause") != "Seelenband") for k in SL}
     def free_list(k, p):
@@ -1343,4 +1413,5 @@ def view(run):
     return {"players": players, "areas": areas, "warnings": warnings, "prompts": s["prompts"],
             "log": s["log"][-80:], "settings": st, "gameover": s["gameover"], "counts": counts, "now": time.time(),
             "game": s.get("game"), "solo": bool(s.get("solo")), "slots": list(SL), "max_players": run.nmax(),
+            "vs": run.vs(), "race": race, "vs_win": s.get("vs_win"),
             "new_save": s.get("new_save")}

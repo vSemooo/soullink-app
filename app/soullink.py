@@ -639,6 +639,12 @@ class RunStore:
             self.run.s["nr"] = p["nr"]
             self.run.s["max_players"] = getattr(self, "next_max", None) or old_state.get("max_players") or 2
             self.next_max = None
+            nv = getattr(self, "next_vs", None)
+            if nv:
+                self.run.action({"type": "vs_setup", "seats": nv})
+            elif old_state.get("vs") and nv is None:      # „Neuer Run“ im Tracker: bleibt 2 vs 2
+                self.run.action({"type": "vs_setup", "seats": old_state.get("seats") or {}})   # Folge-Run bleibt 2 vs 2
+            self.next_vs = None
             self.save()
             cr = self.run.s.get("created")
             for n in p["need"]:
@@ -712,6 +718,7 @@ class RunStore:
             if w and time.time() - w[1] < 20 and ev.get("kind") != "status":
                 return {"ignored": "anderes Spiel", "game": self.run.s.get("game")}   # nichts in den falschen Run
             r = self.run.apply(name, ev)
+            self.run.vs_check()
             if isinstance(r, dict) and r.get("error") == "Run ist voll":
                 self._join_request(name)
             if isinstance(r, dict):
