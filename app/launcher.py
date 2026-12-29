@@ -412,9 +412,18 @@ def prepare_new(pend):
         if s.mode == "join":
             s.prepared_nr = nr
         return _prep_report(True)
-    ch = rombib.choices(game, key)
-    pref = PREFER_ROM.pop(game, "")
-    rom = (pref if pref and os.path.isfile(pref) else "") or ch["current"] or ch["next_free"]
+    if pend.get("restart"):
+        # 2 vs 2, Team-Neustart: gleicher Run, aber neue ROM – die alte bleibt reserviert (nicht wieder „frei“)
+        old = emulatoren.get_rom(key)
+        PREP["old_rom"] = old
+        if old:
+            emulatoren.set_rom(emulatoren.rom_key(game, s.mode, f"{nr}_alt{pend['restart']}"), old)
+        ch = rombib.choices(game, key)
+        rom = ch["next_free"]
+    else:
+        ch = rombib.choices(game, key)
+        pref = PREFER_ROM.pop(game, "")
+        rom = (pref if pref and os.path.isfile(pref) else "") or ch["current"] or ch["next_free"]
     if not rom:
         PREP.update(state="choice", msg="Keine freie ROM im Vorrat.")
         log(f"Neuer Run {nr}: keine freie ROM – bitte randomisieren oder eine Datei wählen.")
@@ -460,6 +469,13 @@ def prep_choice(act, path=""):
 def cancel_prep():
     """Neuer Run abgebrochen: zurück zu ROM + Spielstand des bisherigen Runs."""
     had = bool(PREP.get("id"))
+    old = PREP.get("old_rom")
+    if old and PREP.get("key"):
+        try:
+            import emulatoren
+            emulatoren.set_rom(PREP["key"], old)      # Team-Neustart abgebrochen: alte ROM gehört wieder zum Run
+        except Exception:
+            pass
     PREP.clear()
     s = STATE["session"]
     if s and s.mode == "join":
@@ -1016,7 +1032,7 @@ class Handler(BaseHTTPRequestHandler):
                 cb = getattr(s.store, "on_new_run", None)
                 if cb:
                     cb()
-                s.store.start_pending((cfg.get("name") or "Host").strip()[:24])
+                s.store.start_pending((cfg.get("name") or "Host").strip()[:24], full=True)
                 body["launch"] = False
                 info = "Neuer Run wird vorbereitet – sobald alle ihre neue ROM geladen haben, geht es los."
             if cfg.get("mode") == "join" and s:

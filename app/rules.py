@@ -188,6 +188,33 @@ class Run:
         """Alle Seelenband-Partner dieses Spielers (bei 2 Spielern genau einer, bei 2 vs 2 der Teampartner)."""
         return [k for k in self.team(slot) if k != slot]
 
+    def slot_of(self, name):
+        """Platz eines Spielers, ohne ihn neu einzutragen."""
+        return next((k for k, p in self.s["players"].items() if p.get("name", "").lower() == (name or "").lower()), None)
+
+    def team_reset(self, i):
+        """2 vs 2: ein Team startet neu (neue ROMs, neuer Spielstand) – seine Einträge weg, das andere Team bleibt."""
+        t = self.teams()[i]
+        for lab in list(self.s["areas"]):
+            a = self.s["areas"][lab]
+            for k in t:
+                a[k] = None
+            a["extra"] = [x for x in a.get("extra", []) if x.get("slot") not in t]
+            if area_empty(a):
+                del self.s["areas"][lab]
+        for k in t:
+            if k in self.s["players"]:
+                self.s["players"][k] = {"name": self.s["players"][k]["name"], "team": [], "seen": 0, "map": None, "battle": None}
+        self.s["prompts"] = [x for x in self.s.get("prompts", []) if x.get("slot") not in t]
+        go = self.s.get("gameover")
+        if go and go.get("slot") in t:
+            self.s["gameover"] = None
+        if (self.s.get("new_save") or {}).get("slot") in t:
+            self.s["new_save"] = None
+        rs = self.s.setdefault("restarts", [0, 0])
+        rs[i] += 1
+        self.log(None, f"🔄 Team {self.team_name(i)} startet neu ({rs[i]}. Neustart) – das andere Team spielt weiter.")
+
     def team_name(self, i):
         t = self.teams()[i]
         return " & ".join(self.s["players"].get(k, {}).get("name", "?") for k in t)
@@ -204,12 +231,7 @@ class Run:
                 self.s["vs_win"] = {"team": i, "t": time.time(), "why": "champ"}
                 self.log(None, f"🏆 Team {self.team_name(i)} hat zuerst den Champ besiegt und gewinnt das Rennen!")
                 return
-        if go and go.get("slot"):
-            lose = next(i for i, t in enumerate(self.teams()) if go["slot"] in t) if any(go["slot"] in t for t in self.teams()) else None
-            if lose is not None:
-                win = 1 - lose
-                self.s["vs_win"] = {"team": win, "t": time.time(), "why": "gameover"}
-                self.log(None, f"🏆 Team {self.team_name(lose)} ist raus (Game Over) – Team {self.team_name(win)} gewinnt!")
+        # Game Over entscheidet nichts: das Team startet einfach neu (team_reset), das Rennen läuft weiter
 
     def names_of(self, slots):
         known = [self.pname(k) for k in slots if k in self.s.get("players", {})]
@@ -971,6 +993,11 @@ class Run:
         t = act.get("type")
         a = self.s["areas"].get(str(act.get("area"))) if act.get("area") is not None else None
         slot = act.get("slot")
+        if t == "team_reset":
+            if not self.vs() or act.get("team") not in (0, 1):
+                return {"error": "Nur bei 2 vs 2."}
+            self.team_reset(act["team"])
+            return {}
         if t == "vs_setup":
             if act.get("off"):
                 self.s["vs"] = False
@@ -1388,7 +1415,8 @@ def view(run):
                          "badges": min(((caps_view.get(k) or {}).get("badges") or 0) for k in T),
                          "links": sum(1 for r in areas if r.get("status_t", [None, None])[i] == "verbunden"),
                          "deaths": sum(1 for a in s["areas"].values() for k in T for e in [a.get(k)] if e and e.get("dead") and e.get("dead_cause") != "Seelenband"),
-                         "champ": all(p.get("champ") for p in ps)})
+                         "champ": all(p.get("champ") for p in ps),
+                         "restarts": (s.get("restarts") or [0, 0])[i]})
     deaths = {k: sum(1 for a in s["areas"].values() for e in [a.get(k)]
                      if e and e.get("dead") and e.get("dead_cause") != "Seelenband") for k in SL}
     def free_list(k, p):

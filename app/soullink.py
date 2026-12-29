@@ -559,23 +559,57 @@ class RunStore:
             pass
         return max(nrs) + 1
 
-    def start_pending(self, by):
-        """„Neuer Run“: noch nichts archivieren – erst wenn alle ihre neue ROM geladen haben."""
+    def start_pending(self, by, full=False):
+        """„Neuer Run“: noch nichts archivieren – erst wenn alle ihn selbst gedrückt und ihre neue ROM geladen haben.
+        Wer schon läuft und nochmal drückt, ist damit dabei. Bei 2 vs 2 (aus dem Tracker) startet nur das eigene
+        Team neu, das andere spielt im selben Rennen weiter."""
         import uuid
+        go = False
         with self.lock:
-            if self.pending:
-                return self.pending
-            need = self.players_now()
-            if self.host and self.host.lower() not in [n.lower() for n in need]:
-                need.insert(0, self.host)
-            self.pending = {"id": uuid.uuid4().hex[:10], "nr": self.next_nr(), "by": by, "need": need,
-                            "ready": {}, "err": {}, "t": time.time()}
-            self.run.log(None, f"{by} will einen neuen Run – alle laden jetzt ihre neue ROM.")
-            pend = dict(self.pending)
+            me = (by or "").lower()
+            p = self.pending
+            if p:
+                if me in [n.lower() for n in p["need"]] and me not in p["pressed"]:
+                    p["pressed"].append(me)
+                    self.run.log(None, f"{by} ist beim {'Neustart' if p.get('team') is not None else 'neuen Run'} dabei.")
+                    go = me == (self.host or "").lower()
+                pend = dict(p)
+            else:
+                team = None
+                if self.run.vs() and not full:
+                    sl_ = self.run.slot_of(by) if hasattr(self.run, "slot_of") else None
+                    if sl_:
+                        team = next(i for i, t in enumerate(self.run.teams()) if sl_ in t)
+                if team is not None:
+                    tslots = self.run.teams()[team]
+                    need = [self.run.s["players"][k]["name"] for k in tslots if k in self.run.s["players"]]
+                    nr = self.run.s.get("nr")
+                else:
+                    need = self.players_now()
+                    if self.host and self.host.lower() not in [n.lower() for n in need]:
+                        need.insert(0, self.host)
+                    nr = self.next_nr()
+                self.pending = {"id": uuid.uuid4().hex[:10], "nr": nr, "by": by, "need": need, "pressed": [me],
+                                "ready": {}, "err": {}, "t": time.time(), "team": team,
+                                "restart": (self.run.s.get("restarts") or [0, 0])[team] + 1 if team is not None else None}
+                if team is not None:
+                    self.run.log(None, f"{by} will mit Team {self.run.team_name(team)} neu starten – "
+                                       f"jeder im Team drückt selbst „Neuer Run“. Das andere Team spielt weiter.")
+                else:
+                    self.run.log(None, f"{by} will einen neuen Run – jeder drückt selbst „Neuer Run“, dann lädt er seine neue ROM.")
+                go = me == (self.host or "").lower() or self.run.s.get("solo")
+                pend = dict(self.pending)
         cb = getattr(self, "on_pending", None)
-        if cb:
+        if cb and go:
             cb(pend)
         return pend
+
+    def pend_blocks(self, name):
+        """Zählt für diesen Spieler gerade nichts? (neuer Run in Vorbereitung – bei 2 vs 2 nur sein Team)"""
+        p = self.pending
+        if not p:
+            return False
+        return p.get("team") is None or (name or "").lower() in [n.lower() for n in p["need"]]
 
     def mark_ready(self, name, pid, ok=True, err=""):
         with self.lock:
@@ -589,7 +623,10 @@ class RunStore:
                 p["err"][name.lower()] = err or "Fehler"
             done = all(n.lower() in p["ready"] for n in p["need"])
         if done:
-            self.commit_pending()
+            if p.get("team") is not None:
+                self.commit_restart()
+            else:
+                self.commit_pending()
         return {"ok": True}
 
     def run_done(self, me, act):
@@ -627,6 +664,20 @@ class RunStore:
         if cb:
             cb()
 
+    def commit_restart(self):
+        """2 vs 2: nur ein Team startet neu – gleicher Run, das andere Team behält alles."""
+        with self.lock:
+            p = self.pending
+            if not p or p.get("team") is None:
+                return
+            self.run.action({"type": "team_reset", "team": p["team"]})
+            self.pending = None
+            self.last_commit = p["id"]
+            self.save()
+        cb = getattr(self, "on_committed", None)
+        if cb and (self.host or "").lower() in [n.lower() for n in p["need"]]:
+            cb()
+
     def commit_pending(self):
         import runs as _r
         with self.lock:
@@ -651,6 +702,7 @@ class RunStore:
                 if n.lower() != (self.host or "").lower():
                     self.rom_runs[n.lower()] = cr   # die vorbereitete ROM gehört zu diesem neuen Run
             self.pending = None
+            self.last_commit = p["id"]
             self.run.log(None, f"Neuer Run {p['nr']} gestartet – alle haben ihre neue ROM.")
         ca = getattr(self, "on_archived", None)
         if ca:
@@ -696,7 +748,7 @@ class RunStore:
 
     def event(self, name, ev):
         with self.lock:
-            if not self._gate(name) or self.pending or self.run.s.get("done"):
+            if not self._gate(name) or self.pend_blocks(name) or self.run.s.get("done"):
                 if ev.get("kind") != "status":
                     return {}                    # noch nicht alle da / neuer Run wird vorbereitet
             g = ev.get("game")
@@ -1017,7 +1069,11 @@ def make_handler(store, code, run_ctx=None):
                         out = {"ok": True, "run_created": store.run.s.get("created"), "run_nr": store.run.s.get("nr"),
                                "game": store.run.s.get("game"), "version": APP_VERSION, "pending": None}
                         if store.pending:
-                            out["pending"] = {"id": store.pending["id"], "nr": store.pending["nr"]}
+                            out["pending"] = {"id": store.pending["id"], "nr": store.pending["nr"],
+                                              "pressed": list(store.pending.get("pressed") or []),
+                                              "need": [n.lower() for n in store.pending["need"]],
+                                              "restart": store.pending.get("restart")}
+                        out["committed"] = getattr(store, "last_commit", None)
                     return self._json(out)
                 rr = body.get("rom_run")
                 if rr is not None:
@@ -1033,7 +1089,11 @@ def make_handler(store, code, run_ctx=None):
                     res = dict(res, run_created=store.run.s.get("created"), run_nr=store.run.s.get("nr"),
                                version=APP_VERSION, pending=None)
                     if store.pending:
-                        res["pending"] = {"id": store.pending["id"], "nr": store.pending["nr"]}
+                        res["pending"] = {"id": store.pending["id"], "nr": store.pending["nr"],
+                                          "pressed": list(store.pending.get("pressed") or []),
+                                          "need": [n.lower() for n in store.pending["need"]],
+                                          "restart": store.pending.get("restart")}
+                    res["committed"] = getattr(store, "last_commit", None)
                 self._json(res)
             elif self.path == "/api/run_opts":
                 if not self._local():
@@ -1110,10 +1170,12 @@ def make_handler(store, code, run_ctx=None):
                         return self._json({"error": "Nur Spieler dieses Runs können einen neuen Run starten."}, 403)
                 try:
                     if self.path == "/api/run_new":
+                        who = str(body.get("me") or store.host or "Spieler")[:24]
+                        pend = store.start_pending(who)
                         cb = getattr(store, "on_new_run", None)
-                        if cb and not store.pending:
+                        if cb and not remote and who.lower() == (store.host or "").lower() and \
+                                who.lower() in [n.lower() for n in pend.get("need", [])]:
                             cb()                  # Spiel-Leser anhalten, bis die neue ROM läuft
-                        store.start_pending(str(body.get("me") or store.host or "Spieler")[:24])
                     else:
                         cb = getattr(store, "on_new_run", None)
                         if cb:
@@ -1311,7 +1373,9 @@ class Session:
             self._host_run = rc
         pend = resp.get("pending")
         pid = getattr(self, "_pend_id", None)
-        if pend and pend.get("id") != pid:
+        me = (self.cfg.get("name") or "").lower()
+        if pend and pend.get("id") != pid and (pend.get("pressed") is None or me in pend.get("pressed")):
+            # erst laden, wenn ich selbst „Neuer Run“ gedrückt habe
             self._pend_id = pend.get("id")
             cbp = getattr(self, "on_pending", None)
             if cbp:
@@ -1324,6 +1388,12 @@ class Session:
                 if self.watcher:
                     self.watcher.release()
                 self.log(f"Neuer Run {resp.get('run_nr')} gestartet.")
+                return
+            if rc == old and resp.get("committed") == pid:
+                self.prepared_nr = None          # 2 vs 2: unser Team hat neu gestartet (gleicher Run)
+                if self.watcher:
+                    self.watcher.release()
+                self.log("Neustart fürs Team – neue ROM läuft.")
                 return
             if rc == old:
                 cbc = getattr(self, "on_pending_cancel", None)
